@@ -36,6 +36,7 @@
 | 新增 | `LICENSING.md`、`licenses/MIT.txt`、`docs/NONCOMMERCIAL-TRANSITION.md` |
 | 修改许可、维护和开发资料 | `LICENSE`、`THIRD_PARTY_NOTICES.md`、`README.md`、`CONTRIBUTING.md`、`AGENTS.md`、`docs/README.md`、`docs/STATUS.md`、`docs/RESEARCH.md`、`docs/OPEN-SOURCE-STRATEGY.md` |
 | 修改应用声明和许可资源 | `src/App.vue`、`index.html`、`public/manifest.webmanifest`、`package.json`、`package-lock.json`、`vite.config.ts`、`ios-native/Hanyuantong/Views/ProfileView.swift`、`ios-native/Scripts/generate_project.py`、`ios-native/Hanyuantong.xcodeproj/project.pbxproj` |
+| 修改回归测试 | `ios-native/UITests/NativeSmokeTests.swift`。从已知位置以短距离滚动寻找资料和备份入口，覆盖 SwiftUI 列表自动恢复位置的情况 |
 | 网站独立草稿 | `public/download.html`（下载站源码仓库） |
 
 在审批 PR 中记录前端、后端、Android 与 iOS 检查和证据。真实学校账号、验证码、现实支付、扫码出水和生产社区账号不用于本轮自动化验收。
