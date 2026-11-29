@@ -32,11 +32,6 @@ jobs:
           cp android/app/build/outputs/apk/debug/app-debug.apk evidence/Hanyuantong-Parcel-Offline.apk
           test "$("$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest application-id evidence/Hanyuantong-Parcel-Offline.apk)" = org.handancampus.app.parcelpilot
           unzip -p evidence/Hanyuantong-Parcel-Offline.apk assets/tessdata/chi_sim.traineddata | sha256sum | awk '{if ($1 != "a5fcb6f0db1e1d6d8522f39db4e848f05984669172e584e8d76b6b3141e1f730") exit 1}'
-      - name: Parcel regressions
-        working-directory: android
-        env:
-          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
-        run: bash gradlew -PparcelPilot=true :app:testDebugUnitTest --tests 'org.handancampus.app.life.Parcel*'
       - name: Enable emulator acceleration
         run: sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
@@ -46,6 +41,13 @@ jobs:
           target: default
           profile: pixel_2
           script: bash scripts/parcel-device-check.sh
+      - name: Parcel regressions
+        working-directory: android
+        run: |
+          for mirror in https://repo.maven.apache.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+            if JAVA_TOOL_OPTIONS="-Drobolectric.dependency.repo.url=$mirror" bash gradlew -PparcelPilot=true :app:testDebugUnitTest --tests 'org.handancampus.app.life.Parcel*'; then exit 0; fi
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
