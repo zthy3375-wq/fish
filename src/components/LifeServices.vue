@@ -5,20 +5,21 @@ import {initPangguai,pangguai} from '../composables/pangguai';
 import {initQuzhi,quzhi} from '../composables/quzhi';
 import {quzhiMoney} from '../services/quzhi-client';
 import {drinkingWaterTicket,drinkingWaterAmount} from '../domain/drinking-water-wallet';
+const props = defineProps<{parcelOnly?: boolean}>();
 defineEmits<{open:[page:string]}>();
 const water=computed(()=>drinkingWaterAmount(drinkingWaterTicket(pangguai.value.tickets??[])?.balance));
 const ongoing=computed(()=>{const w=pangguai.value.water;return !!w&&!['settled','ended_zero','closed_unknown','archived_unverified'].includes(w.phase)});
-onMounted(()=>{void initQuzhi();void initPangguai()});
+onMounted(()=>{if (!props.parcelOnly) { void initQuzhi(); void initPangguai(); }});
 </script>
 <template>
  <div class="life-services">
-  <div class="life-wallets">
+  <div v-if="!parcelOnly" class="life-wallets">
    <button class="life-card life-shower" @click="$emit('open','quzhi-wallet')"><span class="life-brand"><Droplets :size="18"/><strong>趣智校园</strong><ArrowUpRight :size="14"/></span><span class="life-balance-label">洗澡余额</span><b>{{quzhi.connected&&quzhi.wallet?.total!=null?'¥'+quzhiMoney(quzhi.wallet.total):quzhi.connected?'待查询':'连接账户'}}</b><small>{{quzhi.expired?'登录已失效 · 请重新连接':quzhi.connected?'上次查询 · 充值与记录':'洗澡 · 余额与充值'}}</small></button>
    <button class="life-card life-laundry" @click="$emit('open','pangguai-wallet')"><span class="life-brand"><WashingMachine :size="18"/><strong>胖乖生活</strong><ArrowUpRight :size="14"/></span><span class="life-balance-label">饮水余额</span><b>{{pangguai.connected?(water!==null?'¥'+water:'暂未获取'):'连接账户'}}</b><small>{{pangguai.expired?'登录已失效 · 请重新连接':ongoing?'查看当前接水记录':pangguai.connected?'上次查询 · 饮水与洗衣':'饮水 · 洗衣 · 扫码'}}</small></button>
   </div>
-  <div class="life-utilities">
+  <div class="life-utilities" :class="{'parcel-only':parcelOnly}">
    <button class="life-parcel" @click="$emit('open','parcel')"><Package :size="20"/><span><strong>取快递</strong><small>校园取件 · 出库码</small></span><ChevronRight :size="14"/></button>
-   <button class="life-map" @click="$emit('open','campus-map')"><Map :size="20"/><span><strong>校园平面图</strong><small>东区 · 西区</small></span><ChevronRight :size="14"/></button>
+   <button v-if="!parcelOnly" class="life-map" @click="$emit('open','campus-map')"><Map :size="20"/><span><strong>校园平面图</strong><small>东区 · 西区</small></span><ChevronRight :size="14"/></button>
   </div>
  </div>
 </template>
@@ -37,4 +38,5 @@ onMounted(()=>{void initQuzhi();void initPangguai()});
 .life-utilities strong{display:block;font-size:13px;font-weight:600;line-height:1.5}.life-utilities small{display:block;margin-top:2px;font-size:10px;line-height:1.6;color:var(--color-muted)}
 .life-card:active,.life-utilities button:active{background:var(--color-highlight);transform:none}.life-card:focus-visible,.life-utilities button:focus-visible{outline-offset:-3px}
 @media(max-width:374px){.life-card{padding:11px}.life-brand{gap:5px}.life-utilities button{padding-inline:10px}}
+.life-utilities.parcel-only{grid-template-columns:1fr}
 </style>

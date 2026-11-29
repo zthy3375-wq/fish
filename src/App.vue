@@ -147,6 +147,7 @@ const {
   setOverlayCloseGuard,
   setBeforeBack,
 } = useNavigation();
+const androidParcelEntry = Capacitor.getPlatform() === 'android';
 const parcelCenter = registerPlugin<{open(): Promise<void>}>('ParcelDirectory');
 let openingParcel = false;
 function open(action: string) {
@@ -702,6 +703,7 @@ onUnmounted(() => {
       </button>
     </AppHeader>
     <main ref="content" @touchstart.passive="pullStart" @touchend.passive="pullEnd" :inert="!!modal || agendaView.editor" tabindex="-1" aria-label="页面内容">
+      <LifeServices v-if="androidParcelEntry && page === 'home' && (loading || error)" parcel-only @open="open" />
       <LoadingState v-if="loading" />
       <div v-else-if="error" class="error-state" role="alert">
         <Info />
