@@ -56,6 +56,142 @@ class ParcelDirectoryActivity : AppCompatActivity() {
     private var compatibilityProvider: String? = null
     private var mainScroll = 0
 
+    private val imports by lazy { ParcelLocalStore(this) }
+    private var localRows = emptyList<JSONObject>()
+    private var category = "ready"
+    private var importRunning = false
+    private var importSerial = 0
+    private val imagePicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) readImage(uri)
+    }
+    private val categories = linkedMapOf("ready" to "待取件", "in_transit" to "运输中", "picked_up" to "已完成", "unknown" to "待核对")
+
+    private fun loadImports() {
+        queue.execute {
+            val result = runCatching { imports.read() }
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                result.onSuccess { localRows = it }.onFailure { shortcutMessage = "本机记录读取失败，请重试。" }
+                render()
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receiveShare(intent)
+    }
+
+    private fun receiveShare(input: Intent) {
+        if (input.action != Intent.ACTION_SEND) return
+        when {
+            input.type == "text/plain" -> reviewText((input.extras?.get(Intent.EXTRA_TEXT) as? CharSequence)?.toString().orEmpty(), "text")
+            input.type?.startsWith("image/") == true -> {
+                @Suppress("DEPRECATION")
+                val uri = input.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: input.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+                if (uri == null) dialog("图片无法读取", "请从取件设置中选择原图。") else readImage(uri)
+            }
+        }
+        setIntent(Intent())
+    }
+
+    private fun readImage(uri: Uri) {
+        if (importRunning) return
+        importRunning = true
+        val serial = ++importSerial
+        render()
+        val timeout = Runnable {
+            if (importRunning && importSerial == serial && !isDestroyed && !isFinishing) {
+                importSerial++
+                importRunning = false
+                render()
+                dialog("识别超时", "请裁剪到包裹区域后重试。")
+            }
+        }
+        handler.postDelayed(timeout, 45000)
+        imageQueue.execute {
+            val result = runCatching { ParcelImageReader.read(applicationContext, uri) }
+            runOnUiThread {
+                handler.removeCallbacks(timeout)
+                if (isFinishing || isDestroyed || serial != importSerial) return@runOnUiThread
+                importRunning = false
+                render()
+                result.onSuccess { (value, fingerprint) -> reviewText(value, "image", fingerprint) }
+                    .onFailure { dialog("图片无法识别", "请选取清晰的原图，图片大小须在 16 MB 以内。") }
+            }
+        }
+    }
+
+    private fun pasteImport() {
+        val field = android.widget.EditText(this).apply {
+            hint = "粘贴本人包裹的物流或取件文本"
+            minLines = 3
+            filters = arrayOf(android.text.InputFilter.LengthFilter(ParcelImport.maxText))
+            if (android.os.Build.VERSION.SDK_INT >= 26) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+        AlertDialog.Builder(this).setTitle("导入物流文本").setView(field)
+            .setNegativeButton("取消", null).setPositiveButton("识别") { _, _ -> reviewText(field.text.toString(), "text") }.show()
+    }
+
+    private fun reviewText(value: String, source: String, fingerprint: String? = null) {
+        val rows = runCatching {
+            ParcelImport.parse(value, source, System.currentTimeMillis(), fingerprint ?: ParcelImport.digest(value))
+        }.getOrElse { dialog("内容过多", "请分批分享，每批最多 100 个包裹。"); return }
+        if (rows.isEmpty()) {
+            dialog("未识别到包裹", "请选择包含取件码或快递单号的包裹详情；可放大或裁剪原图再试。")
+            return
+        }
+        val labels = rows.map { item -> listOf(item.optString("carrier"), item.optString("station"),
+            item.optString("pickupCode").ifBlank { "未提供取件码" },
+            item.optString("trackingNumber").ifBlank { "未提供运单号" }).filter(String::isNotBlank).joinToString("  ·  ") }.toTypedArray()
+        val checked = BooleanArray(rows.size)
+        val confirm = AlertDialog.Builder(this).setTitle("核对并选择本人包裹")
+            .setMultiChoiceItems(labels, checked) { _, i, on -> checked[i] = on }
+            .setNegativeButton("取消", null).setPositiveButton("保存所选", null).create()
+        confirm.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        confirm.setOnShowListener {
+            confirm.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            confirm.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val selection = rows.filterIndexed { i, _ -> checked[i] }
+                if (selection.isEmpty()) {
+                    android.widget.Toast.makeText(this, "请先核对并勾选包裹", android.widget.Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                confirm.dismiss()
+                val existingIds = localRows.map { it.optString("id") }.toSet()
+                val ambiguous = selection.filter { it.optString("id") in existingIds &&
+                    !it.optString("trackingNumber").matches(Regex("[A-Z0-9]{8,32}")) }
+                if (ambiguous.isEmpty()) saveSelection(selection)
+                else AlertDialog.Builder(this).setTitle("相同内容已导入")
+                    .setMessage("其中 ${ambiguous.size} 条缺少完整运单号。请确认是重复导入，还是同码的另一件包裹。")
+                    .setNeutralButton("取消", null)
+                    .setNegativeButton("同一件") { _, _ -> saveSelection(selection) }
+                    .setPositiveButton("另存为新件") { _, _ ->
+                        ambiguous.forEach { it.put("id", java.util.UUID.randomUUID().toString()) }
+                        saveSelection(selection)
+                    }.show()
+            }
+        }
+        confirm.show()
+    }
+
+    private fun saveSelection(selection: List<JSONObject>) {
+        queue.execute {
+            val saved = runCatching { imports.add(selection) }
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                saved.onSuccess {
+                    localRows = it
+                    category = selection.first().getString("state")
+                    settings = false
+                    shortcutMessage = "已保存所选记录，相同完整运单会合并。"
+                    render(false)
+                }.onFailure { dialog("保存失败", "请检查设备存储或减少导入条数后重试。") }
+            }
+        }
+    }
+
     private val state get() = latest.optString("state")
     private val connected get() = latest.optBoolean("connected")
     private val hasPending get() = latest.has("userCode")
@@ -103,11 +239,14 @@ class ParcelDirectoryActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = back()
         })
+        category = savedInstanceState?.getString("category") ?: "ready"
         render()
+        if (savedInstanceState == null) receiveShare(intent)
         if (!settings) scroll.post { scroll.scrollTo(0, mainScroll) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("category", category)
         outState.putBoolean("settings", settings)
         outState.putInt("mainScroll", if (settings) mainScroll else scroll.scrollY)
         super.onSaveInstanceState(outState)
@@ -116,7 +255,8 @@ class ParcelDirectoryActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         active = true
-        perform { if (hasPending) poll() else refresh(false) }
+        loadImports()
+        if (providerConfigured()) perform { if (hasPending) poll() else refresh(false) }
     }
 
     override fun onPause() {
@@ -163,6 +303,12 @@ class ParcelDirectoryActivity : AppCompatActivity() {
 
     private fun refresh() {
         if (settings) {
+            refreshLayout.isRefreshing = false
+            return
+        }
+        if (!providerConfigured()) {
+            loadImports()
+            shortcutMessage = "已重新读取本机记录。新进度可从官方 App 分享导入。"
             refreshLayout.isRefreshing = false
             return
         }
@@ -222,7 +368,7 @@ class ParcelDirectoryActivity : AppCompatActivity() {
 
     private fun render(keepScroll: Boolean = true) {
         val offset = if (keepScroll) scroll.scrollY else 0
-        val privateData = !settings && snapshot != null || settings && hasPending
+        val privateData = (!settings && (snapshot != null || localRows.isNotEmpty())) || settings && hasPending
         if (privateData != captureLocked) {
             if (privateData) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -235,43 +381,55 @@ class ParcelDirectoryActivity : AppCompatActivity() {
     }
 
     private fun renderMain() {
-        val parcels = snapshot
+        val online = snapshot
+        val items = localRows + (0 until (online?.length() ?: 0)).map { online!!.getJSONObject(it) }
+        val parcels = JSONArray(items.filter { it.optString("state", "ready") == category })
+        val pending = items.count { it.optString("state", "ready") == "ready" }
         val overview = column().apply {
             background = rounded(overviewColor, 18)
             setPadding(dp(18), dp(17), dp(18), dp(17))
             minimumHeight = dp(140)
         }
         text("邯郸学院菜鸟驿站", 16, muted).addTo(overview)
-        val summary = if (parcels != null) {
+        val summary = if (items.isNotEmpty() || online != null) {
             row().apply {
                 gravity = Gravity.BOTTOM
-                addView(text(parcels.length().toString(), 36, blue, bold = true))
+                addView(text(pending.toString(), 36, blue, bold = true))
                 addView(text("件快递待领取", 19, blue), LinearLayout.LayoutParams(-2, -2).apply {
                     marginStart = dp(9)
                     bottomMargin = dp(4)
                 })
             }
-        } else text(if (busy) "正在同步" else "待取件数量未知", 25, blue, bold = true)
+        } else text(if (busy) "正在同步" else "还没有本机包裹", 25, blue, bold = true)
         summary.addTo(overview, gap = 12)
         val phone = latest.optString("maskedPhone").takeIf(String::isNotBlank)
-        val status = text(listOfNotNull(phone?.let { "手机号 $it" }, syncLabel()).joinToString(" · "), 14, overviewDetail)
+        val status = text(listOfNotNull(phone?.let { "手机号 $it" }, if (importRunning) "正在本机识别图片" else if (providerConfigured()) syncLabel() else localRows.firstOrNull()?.let { "上次导入 " + dateLabel(it.optLong("updatedAt")) } ?: "可导入本人包裹截图或文本").joinToString(" · "), 14, overviewDetail)
         status.addTo(overview, gap = 12)
         ViewCompat.setAccessibilityLiveRegion(status, View.ACCESSIBILITY_LIVE_REGION_POLITE)
         overview.addTo(content)
 
-        if (parcels != null && state !in setOf("ready", "empty") && !busy) {
-            text("正在显示上次同步的记录", 13, muted).addTo(content, gap = 12)
-        }
-        if (parcels != null && parcels.length() > 0) {
-            addParcels(parcels)
-        } else {
-            val card = whiteCard()
-            val (title, detail) = emptyCopy(parcels)
-            text(title, 16, ink, bold = true).addTo(card)
-            text(detail, 14, muted).addTo(card, gap = 6)
-            if (!busy && state in setOf("disconnected", "expired", "rejected", "denied", "forbidden")) {
-                action("前往取件设置", blue, overviewColor) { showSettings(true) }.addTo(card, gap = 10)
+        if (items.isNotEmpty()) {
+            val tabs = row()
+            categories.filter { (key, _) -> key != "unknown" || items.any { it.optString("state") == key } }.forEach { (key, label) ->
+                tabs.addView(action(label, if (key == category) blue else muted, if (key == category) overviewColor else Color.WHITE) {
+                    category = key
+                    render()
+                }, LinearLayout.LayoutParams(0, -2, 1f))
             }
+            tabs.addTo(content, gap = 12)
+        }
+        if (online != null && state !in setOf("ready", "empty") && !busy) text(syncLabel(), 14, muted).addTo(content, gap = 10)
+        if (parcels.length() > 0) addParcels(parcels) else {
+            val card = whiteCard()
+            val title = when {
+                state in authorizationErrors -> "授权已失效"
+                state == "empty" && online != null -> "暂无待取快递"
+                items.isEmpty() -> "导入你的第一个包裹"
+                else -> "暂无“${categories[category]}”记录"
+            }
+            text(title, 17, ink, true).addTo(card)
+            text(if (providerConfigured()) syncLabel() else "从官方快递详情分享截图或文本，核对后即可在本机查看。", 14, muted).addTo(card, gap = 7)
+            action("导入包裹", blue, overviewColor) { showSettings(true) }.addTo(card, gap = 10)
             card.addTo(content, gap = 14)
         }
         val links = row().apply {
@@ -295,9 +453,9 @@ class ParcelDirectoryActivity : AppCompatActivity() {
             val card = whiteCard().apply { minimumHeight = dp(94) }
             val heading = row().apply { gravity = Gravity.TOP }
             val carrier = item.getString("carrier")
-            heading.addView(text(carriers[carrier] ?: carrier.uppercase(Locale.ROOT), 16, muted),
+            heading.addView(text(carriers[carrier] ?: carrier.ifBlank { "快递公司未提供" }, 16, muted),
                 LinearLayout.LayoutParams(0, -2, 1f))
-            val arrival = item.optLong("arrivedAt").takeIf { it > 0 }?.let(::dateLabel) ?: "入库时间未提供"
+            val arrival = item.optLong("arrivedAt").takeIf { it > 0 }?.let(::dateLabel) ?: item.optString("arrivalText").ifBlank { "入库时间未提供" }
             heading.addView(text(arrival, 16, muted).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
             heading.addTo(card)
 
@@ -316,11 +474,38 @@ class ParcelDirectoryActivity : AppCompatActivity() {
                 }, LinearLayout.LayoutParams(dp(65), -2).apply { marginStart = dp(9) })
             }
             controls.addTo(card, gap = 3)
+            card.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            text("运单号  " + item.optString("trackingNumber").ifBlank { "未提供" }, 14, muted).addTo(card, gap = 8)
+            card.isFocusable = true
+            card.setOnClickListener {
+                val trace = item.optJSONArray("trace")
+                val nodes = (0 until (trace?.length() ?: 0)).map { trace!!.getString(it) }
+                val detail = listOf("快递公司  " + carrier.ifBlank { "未提供" }, "状态  " + (categories[item.optString("state")] ?: "待核对"),
+                    "单号  " + item.optString("trackingNumber").ifBlank { "未提供" }, "取件码  " + (code ?: "未提供"),
+                    "驿站  " + item.optString("station").ifBlank { "未提供" }, "入库  $arrival",
+                    "来源  " + when(item.optString("source")) { "image" -> "本人分享的图片"; "text" -> "本人提供的文本"; else -> "已授权服务" },
+                    "物流轨迹", nodes.joinToString("\n").ifBlank { "来源未提供轨迹" }).joinToString("\n")
+                dialog("包裹详情", detail)
+            }
             card.addTo(content, gap = 14)
         }
     }
 
     private fun renderSettings() {
+        val local = whiteCard()
+        text("导入本人包裹", 17, ink, true).addTo(local)
+        text(if (importRunning) "正在本机识别图片" else "图片由手机离线识别。请在保存前核对单号与取件码。", 14, muted).addTo(local, gap = 6)
+        action("选择物流截图", blue, overviewColor) { imagePicker.launch(arrayOf("image/*")) }.apply { isEnabled = !importRunning }.addTo(local, gap = 10)
+        action("粘贴物流文本", blue, backgroundColor) { pasteImport() }.addTo(local, gap = 8)
+        if (localRows.isNotEmpty()) action("清除本机导入记录", red, paleRed) {
+            AlertDialog.Builder(this).setTitle("清除全部本机导入记录？").setNegativeButton("取消", null)
+                .setPositiveButton("清除") { _, _ -> queue.execute { imports.clear(); loadImports() } }.show()
+        }.addTo(local, gap = 8)
+        local.addTo(content)
+        if (!providerConfigured()) {
+            text("淘宝、拼多多和菜鸟尚未连接自动查询。分享导入无需登录，后台不会访问购物账号。", 14, muted).addTo(content, gap = 14)
+            return
+        }
         val account = whiteCard()
         text("账号授权", 17, ink, bold = true).addTo(account)
         text(when {
@@ -331,9 +516,6 @@ class ParcelDirectoryActivity : AppCompatActivity() {
             else -> "未授权"
         }, 14, muted).addTo(account, gap = 6)
         when {
-            state == "unconfigured" -> action("查看授权说明", blue, overviewColor) {
-                dialog("账号授权", "当前版本尚未配置取件服务。接通后，在服务商页面完成账号授权。")
-            }.addTo(account, gap = 10)
             hasPending -> {
                 text(latest.getString("userCode"), 24, ink, bold = true).addTo(account, gap = 8)
                 action("打开授权网页", blue, overviewColor) {
@@ -352,18 +534,15 @@ class ParcelDirectoryActivity : AppCompatActivity() {
         }
         account.addTo(content)
 
-        val phone = whiteCard()
-        text("手机号绑定", 17, ink, bold = true).addTo(phone)
-        text(latest.optString("maskedPhone").ifBlank { "当前未取得绑定信息" }, 14, muted).addTo(phone, gap = 6)
-        action("管理绑定手机号", blue, overviewColor) {
-            when {
-                latest.optBoolean("canManagePhone") -> openProviderPage(ParcelDirectory::phoneManagementUri, "服务商暂未提供手机号管理入口。")
-                state == "unconfigured" -> dialog("手机号绑定", "接通取件服务后，可由服务商验证和管理手机号。")
-                !connected -> dialog("手机号绑定", "请先完成账号授权。")
-                else -> dialog("手机号绑定", "当前服务商未提供手机号管理入口。")
-            }
-        }.apply { isEnabled = !busy }.addTo(phone, gap = 10)
-        phone.addTo(content, gap = 12)
+        if (latest.optBoolean("canManagePhone")) {
+            val phone = whiteCard()
+            text("手机号绑定", 17, ink, bold = true).addTo(phone)
+            text(latest.optString("maskedPhone"), 14, muted).addTo(phone, gap = 6)
+            action("管理绑定手机号", blue, overviewColor) {
+                openProviderPage(ParcelDirectory::phoneManagementUri, "手机号管理入口已过期，请刷新。")
+            }.apply { isEnabled = !busy }.addTo(phone, gap = 10)
+            phone.addTo(content, gap = 12)
+        }
 
         val sync = whiteCard()
         text("同步状态", 17, ink, bold = true).addTo(sync)
@@ -409,21 +588,6 @@ class ParcelDirectoryActivity : AppCompatActivity() {
         "rateLimited" -> "同步受限，请稍后重试"
         "incomplete" -> "同步失败 · 列表不完整"
         else -> "同步失败"
-    }
-
-    private fun emptyCopy(parcels: JSONArray?): Pair<String, String> = when {
-        busy -> "正在检查取件状态" to "请稍候。"
-        state == "unconfigured" -> "取件数据源未配置" to "暂时无法同步待取包裹。出库时可打开下方官方入口。"
-        state == "disconnected" -> "尚未授权查询" to "在取件设置完成账号授权后，即可同步包裹。"
-        state in authorizationErrors -> "授权已失效" to "请在取件设置重新授权。"
-        state == "denied" -> "已取消授权" to "可在取件设置重新发起授权。"
-        state == "forbidden" -> "账号无查询权限" to "请在取件设置检查账号授权。"
-        state == "pending" -> "等待账号授权" to "请在取件设置打开授权网页。"
-        state == "waiting" -> "等待首次同步" to "下拉检查待取包裹。"
-        state == "rateLimited" -> "同步请求受限" to "请稍后下拉重试。"
-        state == "incomplete" -> "包裹列表未同步完整" to "请稍后下拉重试。"
-        state == "empty" && parcels != null -> "暂无待取快递" to "有新包裹入库后，下拉即可刷新。"
-        else -> "暂时无法同步" to "请检查网络或稍后下拉重试。"
     }
 
     private fun launchShortcut(provider: String, system: Boolean = false) {
@@ -549,6 +713,7 @@ class ParcelDirectoryActivity : AppCompatActivity() {
     }
 
     companion object {
+        private val imageQueue = Executors.newSingleThreadExecutor()
         private val queue = Executors.newSingleThreadExecutor()
         private var engine: ParcelDirectory? = null
         private val hiddenSnapshotStates = setOf("unconfigured", "expired", "rejected", "forbidden")

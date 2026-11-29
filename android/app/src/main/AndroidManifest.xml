@@ -70,6 +70,15 @@
         </receiver>
         <activity android:name=".life.ParcelDirectoryActivity" android:exported="false"
             android:launchMode="singleTop" android:theme="@style/AppTheme.ParcelCenter" />
+        <activity-alias android:name=".life.ParcelShare" android:exported="true"
+            android:label="导入到校园取件" android:targetActivity=".life.ParcelDirectoryActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity-alias>
     </application>
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>

@@ -1,0 +1,54 @@
+name: Android parcel import pilot
+on:
+  push:
+    branches: [feat/android-parcel-import-20261129]
+permissions:
+  contents: read
+concurrency:
+  group: parcel-import-pilot
+  cancel-in-progress: true
+jobs:
+  verification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci && npm run build && npx cap sync android
+      - name: Build the parallel-install test app and its device tests
+        working-directory: android
+        run: bash gradlew -PparcelPilot=true :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Verify package and embedded OCR data
+        run: |
+          mkdir evidence
+          cp android/app/build/outputs/apk/debug/app-debug.apk evidence/Hanyuantong-Parcel-Offline.apk
+          test "$("$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest application-id evidence/Hanyuantong-Parcel-Offline.apk)" = org.handancampus.app.parcelpilot
+          unzip -p evidence/Hanyuantong-Parcel-Offline.apk assets/tessdata/chi_sim.traineddata | sha256sum | awk '{if ($1 != "a5fcb6f0db1e1d6d8522f39db4e848f05984669172e584e8d76b6b3141e1f730") exit 1}'
+      - name: Parcel regressions
+        working-directory: android
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
+        run: bash gradlew -PparcelPilot=true :app:testDebugUnitTest --tests 'org.handancampus.app.life.Parcel*'
+      - name: Enable emulator acceleration
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          script: bash scripts/parcel-device-check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: parcel-import-pilot
+          path: evidence/
+          retention-days: 14
