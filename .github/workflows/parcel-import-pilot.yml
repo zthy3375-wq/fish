@@ -22,6 +22,27 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
+      - name: Prefer the Google-hosted Maven Central mirror for this runner
+        run: |
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          cat > "$init_dir/parcel-central.gradle" <<'GRADLE'
+          beforeProject { project ->
+              [project.buildscript.repositories, project.repositories].each { repositories ->
+                  repositories.maven {
+                      name = 'ParcelPilotCentralMirror'
+                      url = uri('https://maven-central.storage-download.googleapis.com/maven2')
+                      mavenContent { releasesOnly() }
+                      content {
+                          excludeGroupByRegex('com[.]android(\\..*)?')
+                          excludeGroupByRegex('androidx(\\..*)?')
+                          excludeGroup('cz.adaptech.tesseract4android')
+                          excludeGroup('com.alipay.sdk')
+                      }
+                  }
+              }
+          }
+          GRADLE
       - run: npm ci && npm run build && npx cap sync android
       - name: Build the parallel-install test app and its device tests
         working-directory: android
