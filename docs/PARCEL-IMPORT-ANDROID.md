@@ -48,3 +48,13 @@
 | 拼多多会话 | 未发起第三方网页登录，未读取官方 App 会话，未执行拼多多后台同步。原 App 已登录后授权、授权后重开、购物后同步、反复切换、重启、后台同步、长期存续七项均无双登录真机结果。 |
 
 交付前在 Android 10 模拟器重新安装上方校验值对应的 APK。冷启动显示「正在准备你的校园信息…」时，实际点击首页「取快递」后前台切换到 `ParcelDirectoryActivity`。重新关闭网络并运行双包裹系统分享、保存、详情及重开测试，设备报告 `OK (1 test)`。另从取件设置打开系统文件选择器，选中独立生成的单件测试图片，回到核对页后逐项匹配了图中运单号和取件码。两次使用的图片均为合成测试输入。[最终分支的独立构建、设备测试与回归结果](https://github.com/zthy3375-wq/fish/actions/runs/46220322441)
+
+## 按运单主动查件的独立验证（2026-11-29）
+
+本分支在现有快递100取件码工具中增加了实时轨迹查询。账号凭据仅在执行查询的服务端进程读取。提供完整运单号和已知承运商时，单次调用官方实时查询接口，校验回包的运单号与承运商后返回状态与带时间的轨迹。仅提供运单号时，可以在具备单号识别权限的账号上显式开启识别。出现多个候选会停止，不逐家试查。实时轨迹不生成驿站名或取件码。[轨迹文档](https://api.kuaidi100.com/document/5f0ffb5ebc8da837cbd8aefc.html) · [智能识别权限](https://api.kuaidi100.com/document/5f1106542977d50a94e10241)
+
+- 无单号连通性验证可运行 `node scripts/parcel-kuaidi100.mjs --probe-tracking`。实际执行时快递100返回业务码 400，提示数据不完整。对快递鸟同样发送不含用户和运单的请求，得到缺少 EBusinessID 的业务错误。二者均未返回真实包裹。
+- 独立验证了快递100官方开发者工具 1.1.2 的免费路径。使用工具文档的示例单号，HTTPS 调用返回示例号码、7 处日期和每日免费调用提示。无效字符串对照未返回带日期的节点。示例与本校订单无关联，无法据此评估轨迹、驿站或取件码准确率。官方定位为 AI Agent，每日 10 次。未取得将共享额度用于校园 App 对外服务的确认。[官方说明](https://api.kuaidi100.com/document/skills-product-docs)
+- 本人真实运单联调需在 [快递100注册](https://api.kuaidi100.com/register) 后，在「我的服务 / 单量总览」确认物流查询试用余额，在「我的信息 → 企业信息」获取 customer、key。由测试进程以 `KUAIDI100_CUSTOMER` 和 `KUAIDI100_KEY` 安全注入。经本人明确同意，使用 `node scripts/parcel-kuaidi100.mjs --live-tracking`，从标准输入传入 JSON，字段为 `trackingNumber`、`carrier`，必要时可提供 `receiverPhone`；若开通官方识别权限，可省略 `carrier` 并传 `detectCarrier: true`。只查询一票，终端仅显示事件数量和状态是否返回。同一运单至少间隔半小时。尚未获得可用于项目的凭据及经授权实件。[试用规则](https://api.kuaidi100.com/document/ceshidanlaing) · [后台流程](https://api.kuaidi100.com/document/5eb9f5a886b0df41883139f3)
+- 快递100独立取码产品要求预充值且在入站前订阅，回调有取件码后再读取。快递鸟独立取码产品也要求入站前订阅；新版轨迹可附加取件码，厂商未在升级公告确认能补查已入站且未订阅的学生包裹。其新人活动列出 7 天 0 元、100 次快递查询，以及 1288 元组合方案（含 100 单取件码）。菜鸟物流科技按运单和收件手机号鉴权，公布覆盖 140+ 末端驿站，未查到邯郸学院站的实单覆盖或公开固定报价。[快递100取件码](https://api.kuaidi100.com/document/qujianmaapi) · [快递鸟订阅说明](https://www.kdniao.com/message/detail/125733) · [快递鸟套包](https://www.kdniao.com/activity/newRegister) · [菜鸟单票服务](https://tech.cainiao.com/productv2/ProductIndex/6)
+- 此次尚无 Android 内真实查件结果。已安装测试版的截图识别和原生页面未改动，未部署云函数或购买单量。

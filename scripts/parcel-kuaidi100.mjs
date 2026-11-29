@@ -1,7 +1,9 @@
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 
-const endpoint = 'https://api.kuaidi100.com/pickupCode/query';
+const pickupEndpoint = 'https://api.kuaidi100.com/pickupCode/query';
+const trackingEndpoint = 'https://poll.kuaidi100.com/poll/query.do';
+const carrierEndpoint = 'https://www.kuaidi100.com/autonumber/auto';
 
 export class PickupQueryError extends Error {
   constructor(code) {
@@ -27,22 +29,8 @@ export async function lookupPickupCode(input, credentials, {fetcher = fetch, now
   const param = JSON.stringify({kuaidicom: carrier, kuaidinum: trackingNumber, receiverPhone});
   const t = String(now());
   const sign = createHash('md5').update(param + t + key + secret, 'utf8').digest('hex').toUpperCase();
-  let response;
-  try {
-    response = await fetcher(endpoint, {
-      method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10_000),
-      headers: {'content-type': 'application/x-www-form-urlencoded', accept: 'application/json'},
-      body: new URLSearchParams({method: 'pickupCodeQuery', key, t, sign, param}),
-    });
-  } catch {
-    throw new PickupQueryError('unreachable');
-  }
-  if (response.status === 429) throw new PickupQueryError('rate_limited');
-  if (!response.ok) throw new PickupQueryError('http_error');
-
-  let data;
-  try { data = await limitedJson(response); }
-  catch { throw new PickupQueryError('invalid_response'); }
+  const body = new URLSearchParams({method: 'pickupCodeQuery', key, t, sign, param});
+  const data = await postForm(pickupEndpoint, body, fetcher);
   if (String(data?.code) !== '200' || data?.success !== true) {
     const reason = {
       10002: 'recipient_or_carrier_mismatch', 10005: 'not_subscribed',
@@ -61,6 +49,70 @@ export async function lookupPickupCode(input, credentials, {fetcher = fetch, now
     address: cleanText(parcel.pickUpAddress, 280),
     statusDescription: cleanText(parcel.statusDesc, 160),
   };
+}
+
+// The trial tracking product and the prepaid pickup-code product use different signatures.
+export async function lookupTracking(input, credentials, {fetcher = fetch} = {}) {
+  const {customer, key} = credentials ?? {};
+  if (![customer, key].every(value => typeof value === 'string' && value.trim() && value.length <= 512)) {
+    throw new PickupQueryError('missing_credentials');
+  }
+  const num = typeof input?.trackingNumber === 'string' ? input.trackingNumber.trim().toUpperCase() : '';
+  if (!/^[A-Z0-9][A-Z0-9-]{3,31}$/.test(num) || !/\d/.test(num)) {
+    throw new PickupQueryError('invalid_waybill');
+  }
+  const phone = input.receiverPhone;
+  if (phone !== undefined && (typeof phone !== 'string' || !/^(?:\d{4}|1[3-9]\d{9})$/.test(phone))) {
+    throw new PickupQueryError('invalid_phone');
+  }
+  let com = input.carrier;
+  if (com == null && input.detectCarrier === true) {
+    const guesses = await postForm(carrierEndpoint, new URLSearchParams({num, key}), fetcher);
+    if (!Array.isArray(guesses)) throw new PickupQueryError('carrier_detection_rejected');
+    const candidates = guesses.map(row => row?.comCode)
+      .filter(code => typeof code === 'string' && /^[a-z0-9]{1,50}$/.test(code));
+    const codes = new Set(candidates);
+    if (codes.size !== 1) throw new PickupQueryError(codes.size ? 'ambiguous_carrier' : 'unknown_carrier');
+    [com] = codes;
+  }
+  if (typeof com !== 'string' || !/^[a-z0-9]{1,50}$/.test(com)) throw new PickupQueryError('carrier_required');
+  const param = JSON.stringify({com, num, ...(phone ? {phone} : {}), show: '0', order: 'desc'});
+  const sign = createHash('md5').update(param + key + customer, 'utf8').digest('hex').toUpperCase();
+  const data = await postForm(trackingEndpoint, new URLSearchParams({customer, sign, param}), fetcher);
+  if (!data || Array.isArray(data) || typeof data !== 'object') throw new PickupQueryError('invalid_response');
+  if ((data.returnCode != null && String(data.returnCode) !== '200') || data.result === false || String(data.status) !== '200') {
+    const code = String(data.returnCode ?? data.status ?? '');
+    throw new PickupQueryError(/^\d{3}$/.test(code) ? 'tracking_rejected_' + code : 'tracking_rejected');
+  }
+  if (typeof data.nu !== 'string' || data.nu.toUpperCase() !== num || data.com !== com) {
+    throw new PickupQueryError('waybill_mismatch');
+  }
+  if (!Array.isArray(data.data)) throw new PickupQueryError('invalid_response');
+  const trace = data.data.map(node => ({
+    time: cleanText(node?.ftime, 40) ?? cleanText(node?.time, 40),
+    description: cleanText(node?.context, 1024),
+  })).filter(node => node.description);
+  if (!trace.length) throw new PickupQueryError(data.data.length ? 'invalid_response' : 'no_tracking_events');
+  const state = String(data.state ?? '');
+  return {trackingNumber: num, carrier: com, state: /^\d{1,4}$/.test(state) ? state : null, trace};
+}
+
+async function postForm(endpoint, body, fetcher) {
+  let response;
+  try {
+    response = await fetcher(endpoint, {
+      method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10_000),
+      headers: {'content-type': 'application/x-www-form-urlencoded', accept: 'application/json'},
+      body,
+    });
+  } catch {
+    throw new PickupQueryError('unreachable');
+  }
+  if (response.status === 429) throw new PickupQueryError('rate_limited');
+  if (!response.ok) throw new PickupQueryError('http_error');
+
+  try { return await limitedJson(response); }
+  catch { throw new PickupQueryError('invalid_response'); }
 }
 
 async function limitedJson(response) {
@@ -88,8 +140,18 @@ function cleanText(value, maximum) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv[2] !== '--live') {
-    console.error('Run with --live only for an authorized, previously subscribed waybill. The provider may charge.');
+  const mode = process.argv[2];
+  if (mode === '--probe-tracking') {
+    try {
+      const result = await postForm(trackingEndpoint, new URLSearchParams(), fetch);
+      if (String(result?.returnCode) !== '400') throw new PickupQueryError('unexpected_probe_response');
+      console.log(JSON.stringify({result: 'empty_request_rejected', returnCode: '400', waybillsSent: 0}));
+    } catch (error) {
+      console.error(JSON.stringify({result: 'failed', reason: error instanceof PickupQueryError ? error.code : 'unreachable'}));
+      process.exitCode = 1;
+    }
+  } else if (!['--live', '--live-tracking'].includes(mode)) {
+    console.error('Use --probe-tracking without personal data, or --live-tracking / --live for one authorized waybill. Live calls may consume quota.');
     process.exitCode = 2;
   } else {
     try {
@@ -101,9 +163,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         chunks.push(chunk);
       }
       const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      const result = await lookupPickupCode(input, {key: process.env.KUAIDI100_KEY, secret: process.env.KUAIDI100_SECRET});
-      // Print a result marker only. The CLI must not log phone numbers, keys, waybills or codes.
-      console.log(JSON.stringify({result: 'pickup_code_returned', codeLength: result.pickupCode.length}));
+      // Only result markers leave this process. A trace may include an address or a contact number.
+      if (mode === '--live-tracking') {
+        const result = await lookupTracking(input, {key: process.env.KUAIDI100_KEY, customer: process.env.KUAIDI100_CUSTOMER});
+        console.log(JSON.stringify({result: 'tracking_returned', eventCount: result.trace.length, hasState: result.state !== null}));
+      } else {
+        const result = await lookupPickupCode(input, {key: process.env.KUAIDI100_KEY, secret: process.env.KUAIDI100_SECRET});
+        console.log(JSON.stringify({result: 'pickup_code_returned', codeLength: result.pickupCode.length}));
+      }
     } catch (error) {
       console.error(JSON.stringify({result: 'failed', reason: error instanceof PickupQueryError ? error.code : 'invalid_input'}));
       process.exitCode = 1;
