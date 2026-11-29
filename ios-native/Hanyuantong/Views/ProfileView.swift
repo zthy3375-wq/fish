@@ -71,7 +71,9 @@ struct ProfileView: View {
                 NavigationLink { LearningCenterView(store: learning) } label: { Label("学习通", systemImage: "books.vertical") }.accessibilityIdentifier("open-learning")
             }
             Section("关于邯院通") {
-                Text("学习 · 生活 · 校园")
+                Text("邯院通是由学生独立开发的非商业校园助手，旨在改善邯郸学院同学的校园生活体验。项目免费使用，不植入商业广告，不开展以盈利为目的的运营。")
+                Text("项目持续维护校园服务，并逐步建立面向后续学生开发者的维护与传承机制。学校和第三方服务以各自的官方渠道为准。").font(.caption).foregroundStyle(CampusTheme.muted)
+                Text("新原创代码按适用范围使用 PolyForm Noncommercial 1.0.0，历史 MIT 授权及第三方许可证继续有效。").font(.caption).foregroundStyle(CampusTheme.muted)
                 Text("iPhone 原生开发版。教务数据以学校官方系统为准；各服务需独立登录，真实账号和设备联调尚待完成。").font(.caption).foregroundStyle(CampusTheme.muted)
                 NavigationLink("隐私与本机数据") { PrivacyView() }
                 if analytics.state.hasIdentity { NavigationLink("旧版统计记录") { AnonymousAnalyticsSettingsView(store: analytics) } }

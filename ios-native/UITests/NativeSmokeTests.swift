@@ -183,6 +183,7 @@ final class NativeSmokeTests: XCTestCase {
         return persistedIdentity
     }
     func testSemesterBackupAndDisplayScreens() throws {
+        continueAfterFailure = false
         let app = XCUIApplication(); app.launch()
         app.tabBars.buttons["我的"].tap()
         let semesters = app.buttons["open-personal-schedule"]
@@ -193,22 +194,36 @@ final class NativeSmokeTests: XCTestCase {
         app.buttons["完成"].tap()
         XCTAssertTrue(app.navigationBars["我的"].waitForExistence(timeout: 5))
         semesters.tap(); app.buttons["完成"].tap()
-        let display = app.buttons["open-display-preferences"]
-        for _ in 0..<6 { if display.isHittable { break }; app.swipeUp() }
-        XCTAssertTrue(display.waitForExistence(timeout: 5)); display.tap()
+        XCTAssertTrue(app.navigationBars["我的"].waitForExistence(timeout: 5))
+        revealProfileButton("open-display-preferences", in: app).tap()
         XCTAssertTrue(app.navigationBars["显示与本机资料"].waitForExistence(timeout: 5))
         app.buttons["深色"].tap(); screenshot("10-dark-preferences", app)
         app.buttons["浅色"].tap(); screenshot("11-light-preferences", app)
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        let backup = app.buttons["备份与恢复"]
-        for _ in 0..<6 { if backup.isHittable { break }; app.swipeUp() }
-        XCTAssertTrue(backup.waitForExistence(timeout: 5)); backup.tap()
+        XCTAssertTrue(app.navigationBars["我的"].waitForExistence(timeout: 5))
+        revealProfileButton("备份与恢复", in: app).tap()
         XCTAssertTrue(app.buttons["exportNativePersonalBackup"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["exportAndroidScheduleBackup"].exists)
         XCTAssertTrue(app.buttons["exportAndroidTaskBackup"].exists)
         screenshot("12-backup-options", app)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["我的"].waitForExistence(timeout: 5))
+    }
+    private func revealProfileButton(_ name: String, in app: XCUIApplication) -> XCUIElement {
+        let button = app.buttons[name]
+        if button.isHittable { return button }
+
+        // A restored list offset can leave the target above the visible rows.
+        app.swipeDown()
+        app.swipeDown()
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.48))
+        for _ in 0..<8 {
+            if button.isHittable { return button }
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.15)
+        }
+        XCTAssertTrue(button.isHittable, "Expected a visible profile row: \(name)")
+        return button
     }
     private func screenshot(_ name: String, _ app: XCUIApplication) {
         let attachment = XCTAttachment(screenshot: app.screenshot())

@@ -1,6 +1,8 @@
 # 邯院通 · Hanyuantong
 
-面向邯郸学院学生的独立校园应用。当前优先开发 Android；保留原生 iPhone 成果，待安卓体验稳定后再移植新增改动。
+邯院通是由学生独立开发、面向邯郸学院同学的非商业校园助手，旨在改善校园生活体验。项目免费使用，不植入商业广告，不开展以盈利为目的的运营。邯院通并非学校或校园服务商的官方应用。
+
+项目将持续维护现有校园服务，并逐步建立面向后续学生开发者的维护与传承机制。学校公益支持、学生创新实践经费和非商业维护支持属于项目可接受的资源。趣智、胖乖等第三方服务的充值和消费仍按服务方自己的规则办理。
 
 ## 当前开发基线
 
@@ -80,4 +82,6 @@ xcodebuild -project ios-native/Hanyuantong.xcodeproj -scheme Hanyuantong -destin
 
 ## 贡献与许可
 
-原创代码采用 [MIT](LICENSE)，保留 [第三方声明](THIRD_PARTY_NOTICES.md)。这是独立学生项目，非学校或服务商官方应用。请勿提交密码、Cookie、令牌、个人响应或未脱敏截图。参见 [安全说明](SECURITY.md) 与 [贡献规范](CONTRIBUTING.md)。
+许可调整生效后，经权利人授权的新原创代码采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。历史版本已授予的 [MIT 权利](licenses/MIT.txt) 继续有效。源码范围、品牌和服务权限见 [许可适用说明](LICENSING.md)，第三方内容适用 [各自声明](THIRD_PARTY_NOTICES.md)。
+
+请勿提交密码、Cookie、令牌、个人响应或未脱敏截图。参见 [安全说明](SECURITY.md) 与 [贡献规范](CONTRIBUTING.md)。
