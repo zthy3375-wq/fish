@@ -1,6 +1,7 @@
 import {defineConfig, type Plugin} from 'vite';
 import vue from '@vitejs/plugin-vue';
 import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 
 // GitHub Pages project sites live below /<repository>/; other static hosts use /.
 const base = process.env.GITHUB_PAGES === 'true' ? '/fish/' : '/';
@@ -9,6 +10,10 @@ function offline(): Plugin {
   return {
     name: 'campus-offline',
     generateBundle(_, bundle) {
+      const notices = ['LICENSE', 'licenses/MIT.txt', 'LICENSING.md', 'THIRD_PARTY_NOTICES.md'];
+      for (const path of notices) {
+        this.emitFile({type: 'asset', fileName: `licenses/${path.split('/').at(-1)}`, source: readFileSync(new URL(path, import.meta.url))});
+      }
       const paths = [
         '',
         'index.html',

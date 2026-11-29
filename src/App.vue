@@ -1125,10 +1125,13 @@ onUnmounted(() => {
             <h2>邯院通 <button class="about-version" @click="tapVersion">v{{appVersion}}</button></h2>
             <button class="text-button" @click="open('changelog')">更新日志</button>
             <p>
-              为同学，由同学。独立开发的学生校园助手，未获邯郸学院官方认证或合作授权。
+              邯院通是由学生独立开发的非商业校园助手，旨在改善邯郸学院同学的校园生活体验。项目免费使用，不植入商业广告，不开展以盈利为目的的运营。
             </p>
             <p>
-              当前为内测版本。第三方开源组件保留各自许可证。工程研究参考
+              项目持续维护校园服务，并逐步建立面向后续学生开发者的维护与传承机制。学校和第三方服务以各自的官方渠道为准。
+            </p>
+            <p>
+              新原创代码按适用范围使用 PolyForm Noncommercial 1.0.0，历史 MIT 授权及第三方许可证继续有效。工程研究参考
               UBAA、HFUT-Schedule、DanXi、fzuhelper-app；设计吸收用户提供参考图的通用布局原则。
             </p>
 </template

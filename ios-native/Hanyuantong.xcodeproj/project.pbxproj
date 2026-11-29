@@ -1143,9 +1143,49 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "BE6298A9479BFB90AADF4853";
 		};
+		"706EE53880DE10DF518DA7E8" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text";
+			"path" = "../LICENSE";
+			"sourceTree" = "<group>";
+		};
+		"4B090027F53C94C35E791849" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "706EE53880DE10DF518DA7E8";
+		};
+		"285E8CC1ED56C232D5E12AD8" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text";
+			"path" = "../licenses/MIT.txt";
+			"sourceTree" = "<group>";
+		};
+		"9B11FFC16A8E8BE487044C13" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "285E8CC1ED56C232D5E12AD8";
+		};
+		"E2D9C6FB31566BC19038E4BF" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text";
+			"path" = "../LICENSING.md";
+			"sourceTree" = "<group>";
+		};
+		"3609A0B722D0D86F42760376" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "E2D9C6FB31566BC19038E4BF";
+		};
+		"8A6386FF61210D0673A01BAA" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text";
+			"path" = "../THIRD_PARTY_NOTICES.md";
+			"sourceTree" = "<group>";
+		};
+		"9B99D543DC8D51DF6797FF61" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "8A6386FF61210D0673A01BAA";
+		};
 		"87DF60DE337FB58864343E39" = {
 			"isa" = "PBXGroup";
-			"children" = ( "6D263BD7E04303B00C758421", "78D24ADC32D8F84A92BEF0FC", "851895959772BA2BEB0C8A1A", "BE6298A9479BFB90AADF4853" );
+			"children" = ( "6D263BD7E04303B00C758421", "78D24ADC32D8F84A92BEF0FC", "851895959772BA2BEB0C8A1A", "BE6298A9479BFB90AADF4853", "706EE53880DE10DF518DA7E8", "285E8CC1ED56C232D5E12AD8", "E2D9C6FB31566BC19038E4BF", "8A6386FF61210D0673A01BAA" );
 			"name" = "Resources";
 			"sourceTree" = "<group>";
 		};
@@ -1187,7 +1227,7 @@
 		"681A84374C50E2143CDB5CE9" = {
 			"isa" = "PBXResourcesBuildPhase";
 			"buildActionMask" = 2147483647;
-			"files" = ( "297B38F87BB442092E3769E9", "4AE4ECC6355AB8361988DBF9", "24072A75E5CFA8ED7693D9D9", "A20FA9091E08E0D235BEECBF" );
+			"files" = ( "297B38F87BB442092E3769E9", "4AE4ECC6355AB8361988DBF9", "24072A75E5CFA8ED7693D9D9", "A20FA9091E08E0D235BEECBF", "4B090027F53C94C35E791849", "9B11FFC16A8E8BE487044C13", "3609A0B722D0D86F42760376", "9B99D543DC8D51DF6797FF61" );
 			"runOnlyForDeploymentPostprocessing" = 0;
 		};
 		"F074B5D4D4B72F6C3B621CD7" = {

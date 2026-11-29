@@ -22,12 +22,20 @@ widget_files = sorted((ROOT/'Widget').glob('*.swift')) + shared_files
 unit_files = sorted((ROOT/'Tests').glob('*.swift'))
 ui_files = sorted((ROOT/'UITests').glob('*.swift'))
 resources = [ROOT/'Hanyuantong/Assets.xcassets'] + sorted((ROOT/'Hanyuantong/Resources').glob('*'))
+license_paths = ['LICENSE', 'licenses/MIT.txt', 'LICENSING.md', 'THIRD_PARTY_NOTICES.md']
+resources.extend(ROOT/'..'/path for path in license_paths)
+file_types = {
+    '.swift': 'sourcecode.swift',
+    '.xcassets': 'folder.assetcatalog',
+    '.xcprivacy': 'text.xml',
+    '.js': 'sourcecode.javascript',
+}
 groups = []
 for title, files in [('Sources',app_files),('Tests',unit_files),('UITests',ui_files),('Resources', resources),('Widget', [x for x in widget_files if x not in shared_files])]:
     entries=[]
     for file in files:
         path=file.relative_to(ROOT).as_posix()
-        kind='sourcecode.swift' if file.suffix=='.swift' else 'folder.assetcatalog' if file.suffix=='.xcassets' else 'text.xml' if file.suffix=='.xcprivacy' else 'sourcecode.javascript'
+        kind = file_types.get(file.suffix, 'text')
         entries.append(add(path,'PBXFileReference',lastKnownFileType=kind,path=path,sourceTree='<group>'))
         add('build:'+path,'PBXBuildFile',fileRef=ref(path))
     groups.append(add(title,'PBXGroup',children=entries,name=title,sourceTree='<group>'))

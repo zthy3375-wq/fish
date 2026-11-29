@@ -4,6 +4,8 @@
 
 Read README.md and docs/STATUS.md. main is the integration target. While release or cross-platform integration PRs remain open, consult STATUS for the latest verified test baseline; do not silently replace newer fixes with an older main snapshot. Use a short-lived feature/fix/chore branch and a small PR; do not resurrect closed research or diagnostic branches. Respect the user's current authorization for merges and cleanup. Do not deploy a website or publish a store build unless requested.
 
+Maintain Hanyuantong as a free, independent, noncommercial assistant for Handan University students. Retired merchant, advertising and fundraising work is historical. Preserve existing campus-service payment flows provided by their operators. Review licensing and contribution provenance in LICENSING.md before integration.
+
 ## Commands
 
 - `npm ci`: reproducible install with the committed lockfile.
