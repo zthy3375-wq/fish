@@ -10,7 +10,7 @@ adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell am instrument -w -r -e class org.handancampus.app.life.ParcelDeviceTest "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee evidence/device-result.txt
 for state in empty settings imported; do
-  if adb shell run-as "$app" test -s "cache/parcel-test-$state.png"; then
+  if adb shell run-as "$app" ls "cache/parcel-test-$state.png" >/dev/null 2>&1; then
     adb exec-out run-as "$app" cat "cache/parcel-test-$state.png" >"evidence/$state.png"
   fi
 done

@@ -14,6 +14,7 @@ internal class ParcelLocalStore(context: Context) {
     }
     fun add(rows: List<JSONObject>): List<JSONObject> = synchronized(lock) {
         val merged = ParcelImport.merge(read(), rows)
+        require(merged.size <= 1500)
         val document = JSONArray(merged).toString()
         require(document.length <= 2_000_000)
         vault.save(document)

@@ -109,8 +109,10 @@ internal object ParcelImport {
             }
             if (match < 0) { rows.add(item); continue }
             val old = rows[match]
-            for (key in listOf("trackingNumber", "pickupCode", "carrier", "station", "arrivalText")) {
-                if (item.optString(key).isNotBlank()) old.put(key, item.getString(key))
+            for (key in listOf("trackingNumber", "pickupCode", "carrier", "station", "arrivalText", "arrivedAt")) {
+                if (item.optString(key).isNotBlank() && (old.optString(key).isBlank() || item.optLong("updatedAt") >= old.optLong("updatedAt"))) {
+                    old.put(key, item.get(key))
+                }
             }
             val rank = listOf("unknown", "in_transit", "ready", "picked_up")
             if (rank.indexOf(item.optString("state")) > rank.indexOf(old.optString("state"))) old.put("state", item.optString("state"))
@@ -120,7 +122,6 @@ internal object ParcelImport {
             }
             old.put("updatedAt", maxOf(old.optLong("updatedAt"), item.optLong("updatedAt")))
         }
-        require(rows.size <= 1500)
         return rows.sortedByDescending { it.optLong("updatedAt") }
     }
 }

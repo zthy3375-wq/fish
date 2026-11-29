@@ -59,6 +59,7 @@ class ParcelDirectoryActivity : AppCompatActivity() {
     private val imports by lazy { ParcelLocalStore(this) }
     private var localRows = emptyList<JSONObject>()
     private var category = "ready"
+    private var visibleCount = 20
     private var importRunning = false
     private var importSerial = 0
     private val imagePicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
@@ -382,7 +383,20 @@ class ParcelDirectoryActivity : AppCompatActivity() {
 
     private fun renderMain() {
         val online = snapshot
-        val items = localRows + (0 until (online?.length() ?: 0)).map { online!!.getJSONObject(it) }
+        val items = if (online == null || online.length() == 0) localRows else {
+            // Only the current grant's visible snapshot participates. Nothing from it is copied to the import vault.
+            val granted = (0 until online.length()).map { index ->
+                val row = JSONObject(online.getJSONObject(index).toString())
+                val brand = row.optString("carrier")
+                row.put("carrier", carriers[brand] ?: brand)
+                row.put("id", "grant/" + brand + "/" + row.optString("trackingNumber"))
+                row.put("account", "local")
+                if (!row.has("state")) row.put("state", "ready")
+                if (!row.has("sources")) row.put("sources", JSONArray(listOf(row.optString("source", "directory"))))
+                row
+            }
+            ParcelImport.merge(localRows, granted)
+        }
         val parcels = JSONArray(items.filter { it.optString("state", "ready") == category })
         val pending = items.count { it.optString("state", "ready") == "ready" }
         val overview = column().apply {
@@ -413,6 +427,7 @@ class ParcelDirectoryActivity : AppCompatActivity() {
             categories.filter { (key, _) -> key != "unknown" || items.any { it.optString("state") == key } }.forEach { (key, label) ->
                 tabs.addView(action(label, if (key == category) blue else muted, if (key == category) overviewColor else Color.WHITE) {
                     category = key
+                    visibleCount = 20
                     render()
                 }, LinearLayout.LayoutParams(0, -2, 1f))
             }
@@ -448,7 +463,7 @@ class ParcelDirectoryActivity : AppCompatActivity() {
     }
 
     private fun addParcels(parcels: JSONArray) {
-        for (index in 0 until parcels.length()) {
+        for (index in 0 until minOf(visibleCount, parcels.length())) {
             val item = parcels.getJSONObject(index)
             val card = whiteCard().apply { minimumHeight = dp(94) }
             val heading = row().apply { gravity = Gravity.TOP }
@@ -483,12 +498,22 @@ class ParcelDirectoryActivity : AppCompatActivity() {
                 val detail = listOf("快递公司  " + carrier.ifBlank { "未提供" }, "状态  " + (categories[item.optString("state")] ?: "待核对"),
                     "单号  " + item.optString("trackingNumber").ifBlank { "未提供" }, "取件码  " + (code ?: "未提供"),
                     "驿站  " + item.optString("station").ifBlank { "未提供" }, "入库  $arrival",
-                    "来源  " + when(item.optString("source")) { "image" -> "本人分享的图片"; "text" -> "本人提供的文本"; else -> "已授权服务" },
+                    "来源  " + (item.optJSONArray("sources") ?: JSONArray(listOf(item.optString("source")))).let { a ->
+                        (0 until a.length()).map { index -> when (a.optString(index)) {
+                            "image" -> "本人分享的图片"
+                            "text" -> "本人提供的文本"
+                            else -> "已授权服务"
+                        } }.distinct().joinToString("、")
+                    },
                     "物流轨迹", nodes.joinToString("\n").ifBlank { "来源未提供轨迹" }).joinToString("\n")
                 dialog("包裹详情", detail)
             }
             card.addTo(content, gap = 14)
         }
+        if (visibleCount < parcels.length()) action("显示更多包裹", blue, Color.WHITE) {
+            visibleCount += 20
+            render()
+        }.addTo(content, gap = 12)
     }
 
     private fun renderSettings() {
