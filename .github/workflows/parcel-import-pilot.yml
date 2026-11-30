@@ -61,7 +61,7 @@ jobs:
           arch: x86_64
           target: default
           profile: pixel_2
-          script: bash scripts/parcel-device-check.sh
+          script: PARCEL_LIVE_RUYI=${{ github.ref_name == 'feature/ios-native-parcel-center-20261130' && '1' || '0' }} bash scripts/parcel-device-check.sh
       - name: Parcel regressions
         working-directory: android
         run: |
@@ -75,3 +75,6 @@ jobs:
           name: parcel-import-pilot
           path: evidence/
           retention-days: 14
+      - name: Verify anonymous Ruyi challenge result
+        if: github.ref_name == 'feature/ios-native-parcel-center-20261130'
+        run: grep -Eq 'OK \(1 test\)' evidence/ruyi-challenge.txt

@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 const source = readFileSync(new URL('../Hanyuantong/Features/Parcel/ParcelReader.swift', import.meta.url), 'utf8');
 const script = source.split('static let script = #"""')[1].split('"""#')[0];
+const android = readFileSync(new URL('../../android/app/src/main/assets/parcel-visible.js', import.meta.url), 'utf8');
+assert.equal(android.trim(), script.split('\n').map(line => line.replace(/^    /, '')).join('\n').trim(), 'both native readers use the same visible-field policy');
 const urls = {
   taobao: 'https://pages-fast.m.taobao.com/wow/z/uniapp/1100333/last-mile-fe/m-end-school-tab/home',
   pinduoduo: 'https://m.pinduoduo.net/mdkd/package?tab=ID_CODE'

@@ -6,7 +6,7 @@ import ImageIO
 struct RuyiParcel: Codable, Identifiable {
     let number: String
     let pending: Bool
-    let code: String?
+    var code: String?
     let carrier: String?
     let station: String?
     let address: String?
@@ -28,11 +28,19 @@ struct RuyiParcel: Codable, Identifiable {
         var errorDescription: String? { text }
     }
     private struct Expired: Error {}
+    struct Detail: Codable {
+        let code: String?
+        let status: String?
+        let trace: [String]
+        let observed: Date
+    }
+    @Published private(set) var details: [String: Detail] = [:]
     private struct Session: Codable {
         let token: String
         let grant: UUID
         var snapshots: [String: [RuyiParcel]] = [:]
         var taken: Set<String> = []
+        var details: [String: Detail]?
     }
     private let member = "https://mec.yto.net.cn"
     private let station = "https://yizhan.mamayz.com:49197/opYZAppPackage/rypackage/"
@@ -53,6 +61,8 @@ struct RuyiParcel: Codable, Identifiable {
         for item in (s?.snapshots["station"] ?? []) + (s?.snapshots["cabinet"] ?? []) {
             merged[item.id] = merged[item.id]?.merging(item) ?? item
         }
+        details = (s?.details ?? [:]).filter { merged[$0.key] != nil }
+        for (number, item) in details where merged[number]?.code == nil { merged[number]?.code = item.code }
         records = merged.values.sorted { $0.observed == $1.observed ? $0.id < $1.id : $0.observed > $1.observed }
     }
     private func save(_ session: Session) throws {
@@ -96,7 +106,12 @@ struct RuyiParcel: Codable, Identifiable {
             req.setValue(body.isEmpty ? "application/x-www-form-urlencoded" : "application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = Data(body.utf8)
         }
-        let reply = try await ParcelHTTP.execute(req)
+        let reply: ParcelHTTP.Reply
+        do { reply = try await ParcelHTTP.execute(req) }
+        catch let error as URLError where token != nil && [.timedOut, .networkConnectionLost].contains(error.code) {
+            try Task.checkCancellation()
+            reply = try await ParcelHTTP.execute(req)
+        }
         if reply.status == 401, token != nil { throw Expired() }
         guard (200...299).contains(reply.status) else { throw Failure("服务返回 HTTP \(reply.status)。") }
         guard let obj = try JSONSerialization.jsonObject(with: reply.data) as? [String: Any] else { throw Failure("服务响应格式异常。") }
@@ -155,6 +170,32 @@ struct RuyiParcel: Codable, Identifiable {
             return try image(data["data"])
         }
     }
+    func queryDetail(_ number: String) async throws {
+        try await authorized { session in
+            func belongs(_ s: Session) -> Bool { s.snapshots.values.contains { rows in rows.contains { $0.number == number } } }
+            guard belongs(session) else { throw Failure("请从当前账号的包裹列表选择运单。") }
+            let response = try await request(member + "/api/order/orderDetailByWayBillNo", parameters: [.init(name: "wayBillNo", value: number)], token: session.token)
+            guard let base = response["baseOrderInfo"] as? [String: Any], (base["mailNo"] as? String)?.uppercased() == number else {
+                throw Failure("服务商未确认同一运单详情。")
+            }
+            let station = (response["recieveOrderDetailResponse"] as? [String: Any])?["value"] as? [String: Any] ?? [:]
+            let other = response["ocOrderDetailResponse"] as? [String: Any] ?? [:]
+            let code = Self.field(base,"pickCode","pickupCode") ?? Self.field(station,"stationCode") ?? Self.field(other,"stationCode")
+            let group = (response["waybillInfoResultResponses"] as? [[String: Any]])?.first?["waybillProcessInfo"]
+            let nodes = group as? [[String: Any]] ?? (group as? [String: Any])?["waybillProcessInfo"] as? [[String: Any]] ?? []
+            let trace = nodes.prefix(100).compactMap { n -> String? in
+                guard let description = Self.field(n,"description","orderInfo","opName") else { return nil }
+                return [Self.field(n,"opTime"), description].compactMap { $0 }.joined(separator: "  ")
+            }
+            let status = Self.field(base,"statusName")
+            guard code != nil || status != nil || !trace.isEmpty else { throw Failure("平台本次未返回详情字段。") }
+            guard var current = try read(), current.grant == session.grant, belongs(current) else { throw Failure("账号或包裹已变更。") }
+            var details = current.details ?? [:]
+            details[number] = .init(code: code, status: status, trace: trace, observed: Date())
+            current.details = details
+            try save(current)
+        }
+    }
     func refresh() async throws -> String {
         try await authorized { session in
             var errors: [String] = []
@@ -163,6 +204,7 @@ struct RuyiParcel: Codable, Identifiable {
                 do {
                     let response = try await request(station + (isStation ? "waitAllOrderList" : "queryCabinetByPhone"),
                         token: session.token, body: isStation ? #"{"flag":1}"# : "{}")
+                    if response["success"] as? Bool == false || (response["code"] as? String)?.hasPrefix("E") == true { throw Failure("服务拒绝查询") }
                     guard let data = response["data"] as? [String: Any] else { throw Failure("响应缺少包裹列表") }
                     let rows = try Self.normalize(data, cabinet: !isStation, now: Date())
                     guard var current = try read(), current.grant == session.grant else { throw Failure("账号已切换") }
@@ -173,6 +215,21 @@ struct RuyiParcel: Codable, Identifiable {
             }
             return errors.isEmpty ? "如意邻里列表已刷新。" : errors.joined(separator: "；")
         }
+    }
+    private static func arrival(_ row: [String: Any]) -> String? {
+        for key in ["inTime", "inputTime"] {
+            guard let value = row[key] else { continue }
+            let text = String(describing: value)
+            if let epoch = Int64(text) {
+                let seconds: Int64
+                if (946684800...4102444800).contains(epoch) { seconds = epoch }
+                else if (946684800000...4102444800000).contains(epoch) { seconds = epoch / 1000 }
+                else { continue }
+                return Date(timeIntervalSince1970: Double(seconds)).formatted()
+            }
+            if let date = field(row,key) { return date }
+        }
+        return nil
     }
     static func normalize(_ data: [String: Any], cabinet: Bool, now: Date) throws -> [RuyiParcel] {
         let keys = cabinet ? ["waitTakeOrderResponseList","takeOrderResponseList"] : ["waitTakeOrderResponseList"]
@@ -188,7 +245,7 @@ struct RuyiParcel: Codable, Identifiable {
                           valid(num,"[A-Z0-9-]{4,40}"), records.count < 1200 else { throw Failure("包裹数量或单号格式异常") }
                     records.append(.init(number: num, pending: key.hasPrefix("wait"), code: field(row,"pickupCode","takeCode","pickCode"),
                         carrier: field(row,"expressCompanyName","companyName"), station: field(row,"stationName","stationTitle") ?? field(group,"stationName","stationTitle"),
-                        address: field(row,"stationAddress","address") ?? field(group,"stationAddress","address"), arrival: field(row,"inTime","inputTime"), observed: now))
+                        address: field(row,"stationAddress","address") ?? field(group,"stationAddress","address"), arrival: arrival(row), observed: now))
                 }
             }
         }

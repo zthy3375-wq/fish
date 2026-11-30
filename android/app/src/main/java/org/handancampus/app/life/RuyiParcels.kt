@@ -29,8 +29,13 @@ internal class RuyiParcels(context: Context) {
             val rows = account.optJSONArray(channel) ?: return@flatMap emptyList()
             (0 until rows.length()).map(rows::getJSONObject)
         }
-        ParcelImport.merge(emptyList(), snapshots).onEach {
-            if (account.optJSONObject("taken")?.optBoolean(it.getString("trackingNumber")) == true) it.put("locallyTaken", true)
+        ParcelImport.merge(emptyList(), snapshots).onEach { row ->
+            val detail = account.optJSONObject("details")?.optJSONObject(row.getString("trackingNumber"))
+            if (detail != null) {
+                for (key in listOf("trace","traceAt","providerStatus")) if (detail.has(key)) row.put(key,detail.get(key))
+                if (row.optString("pickupCode").isBlank() && detail.has("pickupCode")) row.put("pickupCode", detail.getString("pickupCode"))
+            }
+            if (account.optJSONObject("taken")?.optBoolean(row.getString("trackingNumber")) == true) row.put("locallyTaken", true)
         }
     }
     fun mark(row: JSONObject, taken: Boolean) = synchronized(lock) {
@@ -80,6 +85,39 @@ internal class RuyiParcels(context: Context) {
         if (rejected(json)) throw Failure("平台拒绝签发身份码。")
         image(json.opt("data") as? String ?: throw Failure("平台未返回身份条码图片。"))
     }
+    fun details(row: JSONObject) = authorized { account ->
+        val num = row.getString("trackingNumber")
+        fun belongs() = rows().any { it.optString("account") == row.optString("account") && it.optString("trackingNumber") == num }
+        if (account.getString("grant") != row.optString("account") || !belongs()) throw Failure("请从当前账号的包裹列表选择运单。")
+        val data = request("$member/api/order/orderDetailByWayBillNo?wayBillNo=" + enc(num), account.getString("token"))
+        val base = data.optJSONObject("baseOrderInfo")
+        if (base == null || !base.optString("mailNo").equals(num,true)) throw Failure("服务商未确认同一运单详情。")
+        fun field(obj: JSONObject?, key: String, limit: Int): String? =
+            (obj?.opt(key) as? String)?.trim()?.takeIf { it.isNotEmpty() && it.length <= limit && it.none(Char::isISOControl) }
+        val patch = JSONObject()
+        field(base,"statusName",80)?.let { patch.put("providerStatus",it) }
+        val code = field(base,"pickCode",64) ?: field(base,"pickupCode",64) ?:
+            field(data.optJSONObject("recieveOrderDetailResponse")?.optJSONObject("value"),"stationCode",64) ?:
+            field(data.optJSONObject("ocOrderDetailResponse"),"stationCode",64)
+        code?.let { patch.put("pickupCode",it) }
+        val group = data.optJSONArray("waybillInfoResultResponses")?.optJSONObject(0)?.opt("waybillProcessInfo")
+        val nodes = (group as? JSONArray) ?: (group as? JSONObject)?.optJSONArray("waybillProcessInfo")
+        val trace = JSONArray()
+        for (i in 0 until minOf(100,nodes?.length() ?: 0)) {
+            val node = nodes?.optJSONObject(i)
+            val description = field(node,"description",1024) ?: field(node,"orderInfo",1024) ?: field(node,"opName",120) ?: continue
+            trace.put(listOfNotNull(field(node,"opTime",40),description).joinToString("  "))
+        }
+        if (trace.length() > 0) patch.put("trace",trace)
+        if (patch.length() == 0) throw Failure("平台本次未返回详情字段。")
+        patch.put("traceAt",System.currentTimeMillis())
+        synchronized(lock) {
+            val current = current()
+            if (current == null || current.optString("grant") != account.getString("grant") || !belongs()) throw Failure("账号或包裹已变更。")
+            val details = current.optJSONObject("details") ?: JSONObject()
+            save(current.put("details",details.put(num,patch)))
+        }
+    }
     fun refresh(): String = authorized { account ->
         val errors = mutableListOf<String>()
         for (channel in listOf("station", "cabinet")) {
@@ -88,6 +126,7 @@ internal class RuyiParcels(context: Context) {
             try {
                 val response = request(stationBase + if (station) "waitAllOrderList" else "queryCabinetByPhone",
                     account.getString("token"), if (station) """{"flag":1}""" else "{}")
+                if (response.opt("success") == false || response.optString("code").startsWith("E")) throw Failure("服务拒绝查询")
                 val data = response.optJSONObject("data") ?: throw Failure("响应缺少包裹列表")
                 val list = normalize(data, !station, account.getString("grant"), System.currentTimeMillis())
                 synchronized(lock) {
@@ -141,13 +180,29 @@ internal class RuyiParcels(context: Context) {
                             .put("pickupCode",value(item,"pickupCode","takeCode","pickCode")).put("state",if (key.startsWith("wait")) "ready" else "picked_up")
                             .put("station",value(item,"stationName","stationTitle").ifBlank { value(group,"stationName","stationTitle") })
                             .put("address",value(item,"stationAddress","address").ifBlank { value(group,"stationAddress","address") })
-                            .put("arrivalText",value(item,"inTime","inputTime")).put("updatedAt",now)
+                            .put("arrivalText", value(item,"inTime","inputTime").takeUnless { it.matches(Regex("[0-9]{10,13}")) }.orEmpty())
+                            .put("updatedAt",now).apply {
+                                val raw = listOf("inTime","inputTime").firstNotNullOfOrNull { item.opt(it)?.toString()?.toLongOrNull() }
+                                val millis = when {
+                                    raw == null -> null
+                                    raw in 946684800L..4102444800L -> raw * 1000L
+                                    raw in 946684800000L..4102444800000L -> raw
+                                    else -> null
+                                }
+                                if (millis != null) put("arrivedAt", millis)
+                            }
                     }
                 }
             }
             return result
         }
         private fun request(url: String, token: String? = null, body: String? = null): JSONObject {
+            return try { send(url, token, body) } catch (e: IOException) {
+                if (token == null || e is javax.net.ssl.SSLException) throw Failure("网络连接失败，请重试")
+                try { send(url, token, body) } catch (_: IOException) { throw Failure("网络重试失败，保留上次缓存") }
+            }
+        }
+        private fun send(url: String, token: String?, body: String?): JSONObject {
             val conn = URL(url).openConnection() as HttpsURLConnection
             try {
                 conn.instanceFollowRedirects = false
@@ -181,8 +236,7 @@ internal class RuyiParcels(context: Context) {
                 val message = obj.optString("message") + obj.optString("msg")
                 if (token != null && (message.contains("登入已失效") || message.contains("登录已失效") || message.contains("未登录"))) throw Expired()
                 return obj
-            } catch (_: IOException) { throw Failure("网络连接失败，请重试") }
-            finally { conn.disconnect() }
+            } finally { conn.disconnect() }
         }
     }
 }

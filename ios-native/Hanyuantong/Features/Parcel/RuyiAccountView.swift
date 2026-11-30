@@ -18,6 +18,7 @@ struct RuyiDetail: View {
     @Environment(\.scenePhase) private var phase
     @State private var enlarge = false
     @State private var message = ""
+    @State private var loading = false
     var body: some View {
         List {
             if phase == .active, let item = account.records.first(where: { $0.id == id }) {
@@ -45,6 +46,19 @@ struct RuyiDetail: View {
                 if let address = item.address { LabeledContent("地址", value: address) }
                 if let arrival = item.arrival { LabeledContent("入库时间", value: arrival) }
                 LabeledContent("上次同步", value: item.observed.formatted())
+                if let detail = account.details[id] {
+                    if let status = detail.status { LabeledContent("平台状态", value: status) }
+                    LabeledContent("详情查询", value: detail.observed.formatted())
+                    ForEach(detail.trace.indices, id: \.self) { Text(detail.trace[$0]) }
+                }
+                Button(loading ? "正在查询…" : "查询如意邻里详情") {
+                    guard !loading else { return }; loading = true
+                    Task {
+                        defer { loading = false }
+                        do { try await account.queryDetail(id); message = "详情已更新。" }
+                        catch { message = (error as? RuyiParcels.Failure)?.text ?? "详情查询失败，请重试。" }
+                    }
+                }.disabled(loading)
                 Button(account.taken.contains(id) ? "撤销本机已取" : "标记本机已取") {
                     do { try account.mark(id) } catch { message = "修改失败，请重试。" }
                 }
@@ -56,6 +70,7 @@ struct RuyiDetail: View {
 private struct RuyiAccountView: View {
     @ObservedObject var account: RuyiParcels
     @Environment(\.scenePhase) private var phase
+    @AppStorage("parcel.ruyi.list.auto") private var autoSync = false
     @AppStorage("parcel.ruyi.identity.seconds") private var seconds = 0
     @State private var phone = ""
     @State private var answer = ""
@@ -89,6 +104,7 @@ private struct RuyiAccountView: View {
                     Button("同步本人驿站及柜机包裹") {
                         Task { await perform("列表") { account.notice = try await account.refresh() } }
                     }
+                    Toggle("本页每5分钟同步包裹", isOn: $autoSync)
                     Button("退出并清除如意邻里数据", role: .destructive) { clearing = true }
                 } else {
                     Section {
@@ -138,6 +154,13 @@ private struct RuyiAccountView: View {
             while !Task.isCancelled {
                 do { try await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000) } catch { return }
                 if visible && !busy { await barcode() }
+            }
+        }
+        .task(id: "\(autoSync)-\(phase == .active)-\(account.connected)") {
+            guard autoSync, phase == .active, account.connected else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 300_000_000_000) } catch { return }
+                if visible && !busy { await perform("列表") { account.notice = try await account.refresh() } }
             }
         }
         .sheet(isPresented: $enlarged) {

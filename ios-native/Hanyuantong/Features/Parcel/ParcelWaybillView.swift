@@ -128,7 +128,7 @@ struct WaybillQueryForm: View {
     @State private var pickup = false
     @State private var notice = ""
     static let carriers = [("zhongtong","中通"),("yuantong","圆通"),("yunda","韵达"),("shentong","申通"),
-                           ("shunfeng","顺丰"),("jd","京东物流"),("jtexpress","极兔"),("ems","邮政 EMS"),("","其他")]
+                           ("shunfeng","顺丰"),("jtexpress","极兔"),("ems","邮政 EMS"),("","其他")]
     static func name(for code: String) -> String { carriers.first { $0.0 == code }?.1 ?? code }
     var body: some View {
         NavigationStack {

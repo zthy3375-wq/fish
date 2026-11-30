@@ -121,6 +121,13 @@ jobs:
           # Keep the app-hosted unit bundle separate from UI tests: installing both
           # in one test invocation can race the simulator app launch (run 43612196671).
           xcodebuild -project ios-native/Hanyuantong.xcodeproj -scheme Hanyuantong -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/ios-build" -resultBundlePath "$RUNNER_TEMP/NativeUnits.xcresult" CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- IPHONEOS_DEPLOYMENT_TARGET="$TEST_DEPLOYMENT" -parallel-testing-enabled NO -only-testing:HanyuantongTests test-without-building | tee "$RUNNER_TEMP/native-unit-tests.log"
+      - name: Verify live anonymous Ruyi challenge on iPhone simulator
+        if: github.ref_name == 'feature/ios-native-parcel-center-20261130' && steps.boot.outcome == 'success'
+        timeout-minutes: 4
+        run: |
+          set -o pipefail
+          TEST_RUNNER_PARCEL_LIVE_RUYI=1 xcodebuild -project ios-native/Hanyuantong.xcodeproj -scheme Hanyuantong -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/ios-build" -parallel-testing-enabled NO -only-testing:HanyuantongTests/ParcelProviderTests/testLiveChallengeWithoutSendingSMS test-without-building | tee "$RUNNER_TEMP/ruyi-challenge.log"
+          grep -E 'Test Case.*testLiveChallengeWithoutSendingSMS.*passed' "$RUNNER_TEMP/ruyi-challenge.log"
       - name: Focused task UI regression
         if: ${{ !cancelled() && steps.boot.outcome == 'success' }}
         timeout-minutes: 18

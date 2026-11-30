@@ -16,3 +16,13 @@ for state in empty settings imported; do
 done
 grep -Eq 'OK \(1 test\)' evidence/device-result.txt
 test -s evidence/imported.png
+
+if [[ ${PARCEL_LIVE_RUYI:-0} == 1 ]]; then
+  adb shell svc wifi enable
+  adb shell svc data enable
+  for attempt in $(seq 1 15); do
+    if adb shell dumpsys connectivity | grep 'VALIDATED' >/dev/null; then break; fi
+    sleep 1
+  done
+  adb shell am instrument -w -r -e liveRuyi true -e class org.handancampus.app.life.RuyiChallengeDeviceTest "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee evidence/ruyi-challenge.txt
+fi

@@ -16,6 +16,16 @@ class RuyiAccountActivity : AppCompatActivity() {
     private val provider by lazy { RuyiParcels(this) }
     private val prefs by lazy { getSharedPreferences("parcel_refresh_preferences", MODE_PRIVATE) }
     private val handler = Handler(Looper.getMainLooper())
+    private var listScheduled = false
+    private val listTimer = Runnable {
+        listScheduled = false
+        if (!busy && provider.connected()) syncList() else schedule()
+    }
+    private fun scheduleList() {
+        listScheduled = true
+        handler.postDelayed(listTimer, 300_000L)
+    }
+    private fun syncList() { work("列表", { provider.refresh() }) { message = it } }
     private val timer = Runnable { if (!busy && provider.connected()) fetchBarcode() }
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var layout: LinearLayout
@@ -52,6 +62,8 @@ class RuyiAccountActivity : AppCompatActivity() {
         enlarged?.dismiss()
         enlarged = null
         handler.removeCallbacks(timer)
+        handler.removeCallbacks(listTimer)
+        listScheduled = false
         super.onPause()
     }
     override fun onDestroy() { executor.shutdown(); super.onDestroy() }
@@ -59,6 +71,8 @@ class RuyiAccountActivity : AppCompatActivity() {
         handler.removeCallbacks(timer)
         val seconds = prefs.getInt("ruyi.identity.seconds", 0)
         if (active && seconds in setOf(60, 180) && provider.connected()) handler.postDelayed(timer, seconds * 1000L)
+        if (!active || !provider.connected() || !prefs.getBoolean("ruyi.list.auto", false)) { handler.removeCallbacks(listTimer); listScheduled = false }
+        else if (!listScheduled) scheduleList()
     }
     private fun button(title: String, action: () -> Unit) = Button(this).also {
         it.text = title
@@ -102,7 +116,12 @@ class RuyiAccountActivity : AppCompatActivity() {
                     render(); schedule()
                 }.show()
             }
-            button("同步本人驿站及柜机包裹") { work("列表", { provider.refresh() }) { message = it } }
+            button("同步本人驿站及柜机包裹") { syncList() }
+            val auto = prefs.getBoolean("ruyi.list.auto", false)
+            button("本页每5分钟同步包裹 · " + if (auto) "开启" else "关闭") {
+                prefs.edit().putBoolean("ruyi.list.auto", !auto).apply()
+                render(); schedule()
+            }
             button("退出并清除如意邻里数据") {
                 AlertDialog.Builder(this).setTitle("清除此账号和包裹缓存？").setNegativeButton("取消", null).setPositiveButton("清除") { _, _ ->
                     work("退出", { provider.logout() }) { clearInput(); identity = null; message = "已清除本机账号。" }

@@ -602,6 +602,19 @@ class ParcelDirectoryActivity : AppCompatActivity() {
                         }
                     }
                 }
+                val ruyiRecord = ruyiRows.firstOrNull { it.optString("trackingNumber") == item.optString("trackingNumber") &&
+                    (owner.optString("source") == "ryll" || item.optJSONArray("sources")?.let { a -> (0 until a.length()).any { a.optString(it) == "ryll" } } == true) }
+                if (ruyiRecord != null) details.setNegativeButton("查询如意邻里详情") { _, _ ->
+                    ruyiQueue.execute {
+                        val reply = runCatching { ruyi.details(ruyiRecord) }
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                ruyiNotice = reply.fold({ "详情已更新，点开包裹查看。" }, { (it as? RuyiParcels.Failure)?.message ?: "详情查询失败。" })
+                                loadImports()
+                            }
+                        }
+                    }
+                }
                 details.show()
             }
             card.addTo(content, gap = 14)
@@ -755,7 +768,7 @@ class ParcelDirectoryActivity : AppCompatActivity() {
         text("仅查询本人包裹。单号和所填手机号将直发快递100，服务商可能扣除账号额度。", 14, muted).addTo(form)
         val number = input(form, "完整运单号")
         val codes = linkedMapOf("中通" to "zhongtong", "圆通" to "yuantong", "韵达" to "yunda", "申通" to "shentong",
-            "顺丰" to "shunfeng", "京东物流" to "jd", "极兔" to "jtexpress", "邮政 EMS" to "ems", "其他（输入编码）" to "")
+            "顺丰" to "shunfeng", "极兔" to "jtexpress", "邮政 EMS" to "ems", "其他（输入编码）" to "")
         val spinner = android.widget.Spinner(this).apply {
             adapter = android.widget.ArrayAdapter(this@ParcelDirectoryActivity, android.R.layout.simple_spinner_dropdown_item, codes.keys.toList())
             addTo(form, 6)

@@ -2,6 +2,13 @@ import XCTest
 @testable import Hanyuantong
 
 final class ParcelProviderTests: XCTestCase {
+    @MainActor func testLiveChallengeWithoutSendingSMS() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["PARCEL_LIVE_RUYI"] == "1")
+        let (ticket, image) = try await RuyiParcels().challenge()
+        XCTAssertFalse(ticket.isEmpty)
+        XCTAssertGreaterThan(image.size.width, 0)
+        XCTAssertGreaterThan(image.size.height, 0)
+    }
     @MainActor func testExplicitEmptyAndUnrecognizedRuyiListAreDifferent() throws {
         let date = Date(timeIntervalSince1970: 1)
         XCTAssertThrowsError(try RuyiParcels.normalize([:], cabinet: false, now: date))
