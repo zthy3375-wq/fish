@@ -28,6 +28,17 @@ jobs:
           mkdir -p "$init_dir"
           cat > "$init_dir/parcel-central.gradle" <<'GRADLE'
           beforeProject { project ->
+              // A cached Central POM can pin the 150 MB Robolectric runtime to
+              // a rate-limited host even when a second repository is listed.
+              project.repositories.exclusiveContent {
+                  forRepository {
+                      project.repositories.maven {
+                          name = 'ParcelPilotRobolectric'
+                          url = uri('https://maven-central.storage-download.googleapis.com/maven2')
+                      }
+                  }
+                  filter { includeGroup('org.robolectric') }
+              }
               [project.buildscript.repositories, project.repositories].each { repositories ->
                   repositories.maven {
                       name = 'ParcelPilotCentralMirror'
@@ -65,7 +76,7 @@ jobs:
       - name: Parcel regressions
         working-directory: android
         run: |
-          for mirror in https://repo.maven.apache.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+          for mirror in https://maven-central.storage-download.googleapis.com/maven2 https://repo.maven.apache.org/maven2; do
             if JAVA_TOOL_OPTIONS="-Drobolectric.dependency.repo.url=$mirror" bash gradlew -PparcelPilot=true :app:testDebugUnitTest --tests 'org.handancampus.app.life.Parcel*'; then exit 0; fi
           done
           exit 1
