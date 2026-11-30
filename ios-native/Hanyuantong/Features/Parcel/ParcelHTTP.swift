@@ -41,6 +41,10 @@ final class ParcelHTTP: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
             request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             request.httpBody = Data(body.utf8)
         }
+        return try await execute(request)
+    }
+
+    static func execute(_ request: URLRequest) async throws -> Reply {
         let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         let maximum = 1_048_576

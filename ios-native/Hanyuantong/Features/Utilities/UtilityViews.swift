@@ -6,6 +6,7 @@ enum NativeDestinations {
     static let communityCard = URL(string: "mqqapi://card/show_pslcard?src_type=internal&version=1&uin=\(community)&card_type=group&source=qrcode")!
 }
 struct ParcelShortcutsView: View {
+    @StateObject private var ruyi = RuyiParcels()
     @StateObject private var waybills = WaybillAccount()
     @State private var opening: ParcelProvider?
     @State private var message: String?
@@ -18,6 +19,7 @@ struct ParcelShortcutsView: View {
                 }
             }
 #endif
+            RuyiSection(account: ruyi)
             ParcelWaybillSection(account: waybills)
             Section("打开官方取件码") {
                 ForEach(ParcelProvider.allCases) { provider in
@@ -33,9 +35,15 @@ struct ParcelShortcutsView: View {
                         Label(provider == .taobao ? "淘宝取件码" : "拼多多取件码", systemImage: "shippingbox")
                     }
                 }.disabled(opening != nil)
+                Link("顺丰 · 官方校园身份码", destination: URL(string: "https://mcs-mimp-web.sf-express.com/origin/a/mimp-member-right/campusZoneId")!)
             }
             Section {
                 NavigationLink("本机取件记录") { ParcelCenterView() }
+            }
+        }.refreshable {
+            if ruyi.connected {
+                do { ruyi.notice = try await ruyi.refresh() }
+                catch { ruyi.notice = (error as? RuyiParcels.Failure)?.text ?? "如意邻里同步失败，请重试。" }
             }
         }.navigationTitle("取快递").navigationBarTitleDisplayMode(.inline)
             .alert("打开取件码", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) { Button("好", role: .cancel) {} } message: { Text(message ?? "") }
