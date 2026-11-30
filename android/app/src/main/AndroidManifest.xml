@@ -68,6 +68,7 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/course_widget_info"/>
         </receiver>
+        <activity android:name=".life.ParcelOfficialPage" android:exported="false" android:windowSoftInputMode="adjustResize" android:theme="@style/AppTheme.ParcelCenter" />
         <activity android:name=".life.RuyiAccountActivity" android:exported="false" android:theme="@style/AppTheme.ParcelCenter" />
         <activity android:name=".life.ParcelDirectoryActivity" android:exported="false"
             android:launchMode="singleTop" android:theme="@style/AppTheme.ParcelCenter" />

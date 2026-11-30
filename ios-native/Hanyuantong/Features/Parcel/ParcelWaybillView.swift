@@ -3,49 +3,12 @@ import UIKit
 
 struct ParcelWaybillSection: View {
     @ObservedObject var account: WaybillAccount
-    @Environment(\.scenePhase) private var phase
     @State private var query = false
     @State private var settings = false
-    @State private var category = "待取件"
-    @State private var station = ""
-    private var stations: [String] { Array(Set(account.records.compactMap(\.station))).sorted() }
-    private var visible: [WaybillRecord] {
-        account.records.filter { record in
-            (category == "全部" || record.state == category || category == "已签收" && record.locallyTaken) &&
-                (station.isEmpty || record.station == station)
-        }
-    }
-
     var body: some View {
         Section {
             Button { if account.configured { query = true } else { settings = true } } label: {
                 Label("按运单号查询", systemImage: "magnifyingglass")
-            }
-            if !account.records.isEmpty && phase == .active {
-                Picker("包裹状态", selection: $category) {
-                    ForEach(["待取件", "运输中", "已签收", "待核对", "全部"], id: \.self) { Text($0) }
-                }
-                if !stations.isEmpty {
-                    Picker("驿站", selection: $station) {
-                        Text("全部驿站").tag("")
-                        ForEach(stations, id: \.self) { Text($0) }
-                    }
-                }
-                ForEach(visible) { record in
-                    NavigationLink {
-                        WaybillDetail(account: account, id: record.id)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 5) {
-                            if let code = record.code {
-                                Text(code).font(.title2.bold().monospacedDigit())
-                            }
-                            Text(record.number).font(.body.monospacedDigit())
-                            Text([record.station, record.state, "快递100"].compactMap { $0 }.joined(separator: " · "))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }.privacySensitive()
-                    }
-                }
-                if visible.isEmpty { Text("当前筛选下暂无包裹").foregroundStyle(.secondary) }
             }
             if !account.notice.isEmpty { Text(account.notice).font(.footnote).foregroundStyle(.secondary) }
         } header: { Text("单票查询") }
@@ -54,17 +17,13 @@ struct ParcelWaybillSection: View {
         }
         .sheet(isPresented: $settings) { WaybillSettings(account: account) }
         .sheet(isPresented: $query) {
-            WaybillQueryForm(account: account) {
-                station = ""
-                category = "全部"
-            }
+            WaybillQueryForm(account: account)
         }
         .onAppear { account.reload() }
-        .onChange(of: stations) { values in if !values.contains(station) { station = "" } }
     }
 }
 
-private struct WaybillDetail: View {
+struct WaybillDetail: View {
     @ObservedObject var account: WaybillAccount
     let id: String
     @Environment(\.scenePhase) private var phase
@@ -158,9 +117,8 @@ private struct WaybillSettings: View {
     }
 }
 
-private struct WaybillQueryForm: View {
+struct WaybillQueryForm: View {
     @ObservedObject var account: WaybillAccount
-    let completed: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var carrier = "zhongtong"
@@ -189,7 +147,7 @@ private struct WaybillQueryForm: View {
                         Task {
                             do {
                                 try await account.query(carrier: carrier.isEmpty ? custom : carrier, number: number, phone: phone, pickup: pickup)
-                                completed()
+                                account.notice = "已保存查询结果，可在我的包裹中按状态查看。"
                                 dismiss()
                             } catch { notice = (error as? WaybillFailure)?.reason ?? "网络、响应或本机存储异常，请重试。" }
                         }

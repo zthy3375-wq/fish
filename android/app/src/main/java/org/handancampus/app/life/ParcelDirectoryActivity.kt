@@ -57,6 +57,7 @@ class ParcelDirectoryActivity : AppCompatActivity() {
     private var mainScroll = 0
 
     private val imports by lazy { ParcelLocalStore(this) }
+    private var pageRows = emptyList<JSONObject>()
     private val ruyi by lazy { RuyiParcels(this) }
     private var ruyiRows = emptyList<JSONObject>()
     private var ruyiRefreshing = false
@@ -80,9 +81,11 @@ class ParcelDirectoryActivity : AppCompatActivity() {
         queue.execute {
             val result = runCatching { imports.read() }
             val onlineRows = runCatching { waybills.rows() }
+            val pages = listOf("taobao","pinduoduo").flatMap { runCatching { OfficialPickupRecords(this,it).rows() }.getOrDefault(emptyList()) }
             val ruyiResult = runCatching { ruyi.rows() }
             runOnUiThread {
                 if (isDestroyed || isFinishing) return@runOnUiThread
+                pageRows = pages
                 ruyiRows = ruyiResult.getOrDefault(emptyList())
                 onlineRows.onSuccess { tracked = it }.onFailure { tracked = emptyList(); shortcutMessage = "快递100记录读取失败。" }
                 result.onSuccess { localRows = it }.onFailure { shortcutMessage = "本机记录读取失败，请重试。" }
@@ -396,7 +399,7 @@ class ParcelDirectoryActivity : AppCompatActivity() {
 
     private fun render(keepScroll: Boolean = true) {
         val offset = if (keepScroll) scroll.scrollY else 0
-        val privateData = (!settings && (snapshot != null || localRows.isNotEmpty() || tracked.isNotEmpty() || ruyiRows.isNotEmpty())) || settings && hasPending
+        val privateData = (!settings && (snapshot != null || localRows.isNotEmpty() || tracked.isNotEmpty() || ruyiRows.isNotEmpty() || pageRows.isNotEmpty())) || settings && hasPending
         if (privateData != captureLocked) {
             if (privateData) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -424,7 +427,7 @@ class ParcelDirectoryActivity : AppCompatActivity() {
             }
             ParcelImport.merge(localRows, granted)
         }
-        val items = ParcelVisible.join(base + tracked + ruyiRows, carriers)
+        val items = ParcelVisible.join(base + tracked + ruyiRows + pageRows, carriers)
         val stations = items.map { it.optString("station") }.filter { it.isNotBlank() }.distinct().sorted()
         fun sources(item: JSONObject): List<String> {
             val values = item.optJSONArray("sources") ?: return listOf(item.optString("source"))
@@ -448,7 +451,7 @@ class ParcelDirectoryActivity : AppCompatActivity() {
             row().apply {
                 gravity = Gravity.BOTTOM
                 addView(text(pending.toString(), 36, blue, bold = true))
-                addView(text("件快递待领取", 19, blue), LinearLayout.LayoutParams(-2, -2).apply {
+                addView(text(if (items.any { visibleState(it) == "ready" && it.optString("trackingNumber").isBlank() }) "条待取记录" else "件快递待领取", 19, blue), LinearLayout.LayoutParams(-2, -2).apply {
                     marginStart = dp(9)
                     bottomMargin = dp(4)
                 })
@@ -509,10 +512,16 @@ class ParcelDirectoryActivity : AppCompatActivity() {
             addView(shortcut("拼多多出库码", "pinduoduo", red, paleRed), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(9) })
         }
         links.addTo(content, gap = 14)
+        val browsers = row()
+        for ((platform, title) in mapOf("taobao" to "读取淘宝待取页", "pinduoduo" to "读取拼多多待取页")) {
+            browsers.addView(action(title, blue, Color.WHITE) {
+                startActivity(Intent(this, ParcelOfficialPage::class.java).putExtra("provider", platform))
+            }, LinearLayout.LayoutParams(0,-2,1f))
+        }
+        browsers.addTo(content, gap = 8)
         action("如意邻里 · 账号和身份码", blue, Color.WHITE) { startActivity(Intent(this, RuyiAccountActivity::class.java)) }.addTo(content, gap = 8)
         action("顺丰 · 官方校园身份码", blue, Color.WHITE) {
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://mcs-mimp-web.sf-express.com/origin/a/mimp-member-right/campusZoneId"))) }
-                .onFailure { dialog("打开失败", "请在顺丰官方客户端查看校园身份码。") }
+            startActivity(Intent(this, ParcelOfficialPage::class.java).putExtra("provider", "shunfeng"))
         }.addTo(content, gap = 8)
         shortcutMessage?.let {
             val message = text(it, 14, muted)
@@ -574,13 +583,14 @@ class ParcelDirectoryActivity : AppCompatActivity() {
                     "物流轨迹", nodes.joinToString("\n").ifBlank { "来源未提供轨迹" }).joinToString("\n")
                 val details = AlertDialog.Builder(this).setTitle("包裹详情").setMessage(detail).setPositiveButton("关闭", null)
                 val owner = item.optJSONObject("actionRecord") ?: item
-                if (owner.optString("source") in setOf("kuaidi100","ryll") || localRows.any { it.optString("id") == owner.optString("id") }) {
+                if (owner.optString("source") in setOf("kuaidi100","ryll","taobao","pinduoduo") || localRows.any { it.optString("id") == owner.optString("id") }) {
                     val taken = item.optBoolean("locallyTaken")
                     details.setNeutralButton(if (taken) "撤销本机已取" else "标记本机已取") { _, _ ->
                         queue.execute {
                             val result = runCatching {
                                 if (owner.optString("source") == "kuaidi100") waybills.mark(owner, !taken)
                                 else if (owner.optString("source") == "ryll") ruyi.mark(owner, !taken)
+                                else if (owner.optString("source") in setOf("taobao","pinduoduo")) OfficialPickupRecords(this,owner.getString("source")).mark(owner, !taken)
                                 else imports.mark(owner.getString("id"), !taken)
                             }
                             runOnUiThread {

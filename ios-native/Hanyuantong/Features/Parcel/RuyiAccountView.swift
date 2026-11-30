@@ -3,39 +3,16 @@ import UIKit
 
 struct RuyiSection: View {
     @ObservedObject var account: RuyiParcels
-    @Environment(\.scenePhase) private var phase
-    @State private var showTaken = false
-    @State private var station = ""
     var body: some View {
         Section("如意邻里") {
             NavigationLink { RuyiAccountView(account: account) } label: {
                 Label(account.connected ? "账号和身份码" : "登录如意邻里", systemImage: "barcode")
             }
-            if phase == .active && account.connected {
-                Toggle("查看已取件", isOn: $showTaken)
-                let stations = Array(Set(account.records.compactMap(\.station))).sorted()
-                if !stations.isEmpty {
-                    Picker("驿站", selection: $station) {
-                        Text("全部驿站").tag("")
-                        ForEach(stations, id: \.self) { Text($0) }
-                    }.onChange(of: stations) { if !$0.contains(station) { station = "" } }
-                }
-                ForEach(account.records.filter {
-                    showTaken == (!$0.pending || account.taken.contains($0.id)) && (station.isEmpty || $0.station == station)
-                }) { item in
-                    NavigationLink { RuyiDetail(account: account, id: item.id) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.code ?? "取件码未提供").font(.headline.monospacedDigit())
-                            Text([item.station, item.number].compactMap { $0 }.joined(separator: " · ")).font(.caption)
-                        }
-                    }
-                }
-            }
             if !account.notice.isEmpty { Text(account.notice).font(.footnote).foregroundStyle(.secondary) }
         }.privacySensitive().onAppear { account.reload() }
     }
 }
-private struct RuyiDetail: View {
+struct RuyiDetail: View {
     @ObservedObject var account: RuyiParcels
     let id: String
     @Environment(\.scenePhase) private var phase
