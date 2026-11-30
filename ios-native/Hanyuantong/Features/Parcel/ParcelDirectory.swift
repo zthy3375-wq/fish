@@ -69,11 +69,7 @@ struct DirectoryParcel: Codable, Identifiable {
                  client: Bundle.main.object(forInfoDictionaryKey: "ParcelDirectoryClient") as? String ?? "")
         }
     }
-    struct Reply {
-        let status: Int
-        let data: Data
-        let retryAfter: TimeInterval
-    }
+    typealias Reply = ParcelHTTP.Reply
     private struct DeviceReply: Decodable {
         let deviceCode: String
         let userCode: String
@@ -141,7 +137,10 @@ struct DirectoryParcel: Codable, Identifiable {
         let key = "parcel-directory-v1"
         self.init(config: .app, load: { try ProtectedStorage().read(key, as: Data.self) },
                   save: { try ProtectedStorage().write($0, name: key) },
-                  clear: { try ProtectedStorage().remove(key) }, request: DirectoryHTTP.send)
+                  clear: { try ProtectedStorage().remove(key) }, request: { url, form, token in
+                      do { return try await ParcelHTTP.send(url, form, token) }
+                      catch let error as URLError where error.code == .dataLengthExceedsMaximum { throw State.incomplete }
+                  })
     }
 
     var snapshot: Snapshot? { account?.snapshot }
@@ -346,7 +345,7 @@ struct DirectoryParcel: Codable, Identifiable {
         guard now() >= retryAt else { throw State.rateLimited }
         parts.path = path
         if let cursor {
-            guard let encoded = DirectoryHTTP.formValue(cursor) else { throw State.unavailable }
+            guard let encoded = ParcelHTTP.formValue(cursor) else { throw State.unavailable }
             parts.percentEncodedQuery = "cursor=" + encoded
         }
         guard let url = parts.url else { throw State.unavailable }
@@ -383,51 +382,4 @@ struct DirectoryParcel: Codable, Identifiable {
     }
 }
 
-private final class DirectoryHTTP: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    private static let delegate = DirectoryHTTP()
-    private static let session: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.httpShouldSetCookies = false
-        config.urlCache = nil
-        config.timeoutIntervalForRequest = 7
-        config.timeoutIntervalForResource = 12
-        return URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
-    }()
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
-    }
-
-    static func formValue(_ value: String) -> String? {
-        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        return value.addingPercentEncoding(withAllowedCharacters: allowed)
-    }
-
-    static func send(_ url: URL, _ form: [String: String]?, _ token: String?) async throws -> ParcelDirectory.Reply {
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
-        if let form {
-            let body = try form.map { key, value in
-                guard let encoded = formValue(value) else { throw ParcelDirectory.State.unavailable }
-                return key + "=" + encoded
-            }.joined(separator: "&")
-            request.httpMethod = "POST"
-            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-            request.httpBody = Data(body.utf8)
-        }
-        let (bytes, response) = try await session.bytes(for: request)
-        guard let http = response as? HTTPURLResponse else { throw ParcelDirectory.State.unavailable }
-        let maximum = 1_048_576
-        guard response.expectedContentLength <= Int64(maximum) else { throw ParcelDirectory.State.incomplete }
-        var data = Data()
-        for try await byte in bytes {
-            guard data.count < maximum else { throw ParcelDirectory.State.incomplete }
-            data.append(byte)
-        }
-        return .init(status: http.statusCode, data: data, retryAfter: Double(http.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 0)
-    }
-}
 #endif

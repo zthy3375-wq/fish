@@ -1,11 +1,11 @@
 name: Android parcel import pilot
 on:
   push:
-    branches: [feat/android-parcel-import-20261129]
+    branches: [feat/android-parcel-import-20261129, feature/ios-native-parcel-center-20261130]
 permissions:
   contents: read
 concurrency:
-  group: parcel-import-pilot
+  group: parcel-import-pilot-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   verification:

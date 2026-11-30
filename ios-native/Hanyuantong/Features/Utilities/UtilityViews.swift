@@ -6,6 +6,7 @@ enum NativeDestinations {
     static let communityCard = URL(string: "mqqapi://card/show_pslcard?src_type=internal&version=1&uin=\(community)&card_type=group&source=qrcode")!
 }
 struct ParcelShortcutsView: View {
+    @StateObject private var waybills = WaybillAccount()
     @State private var opening: ParcelProvider?
     @State private var message: String?
     var body: some View {
@@ -17,6 +18,7 @@ struct ParcelShortcutsView: View {
                 }
             }
 #endif
+            ParcelWaybillSection(account: waybills)
             Section("打开官方取件码") {
                 ForEach(ParcelProvider.allCases) { provider in
                     Button {

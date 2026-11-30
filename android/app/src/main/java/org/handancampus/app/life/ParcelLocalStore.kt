@@ -20,6 +20,14 @@ internal class ParcelLocalStore(context: Context) {
         vault.save(document)
         merged
     }
+    fun mark(id: String, taken: Boolean) = synchronized(lock) {
+        val records = read()
+        val record = records.single { it.optString("id") == id }
+        record.put("locallyTaken", taken)
+        val raw = JSONArray(records).toString()
+        require(raw.length <= 2_000_000)
+        vault.save(raw)
+    }
     fun clear() = synchronized(lock) { vault.clear() }
     companion object { private val lock = Any() }
 }
